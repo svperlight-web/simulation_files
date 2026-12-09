@@ -94,6 +94,47 @@ export function createEnvironments(scene,sun,hemi,mobile){
  function placeRing(count,rx,rz,minHeight,maxHeight,spread=2){
   const out=[];for(let i=0;i<count;i++){const ang=random()*6.283,r=1+random()*spread/Math.min(rx,rz);const x=Math.cos(ang)*rx*r,z=Math.sin(ang)*rz*r;if(Math.abs(x)<9.0&&Math.abs(z)<4.8)continue;out.push([x,z,minHeight+random()*(maxHeight-minHeight),random()*6.283]);}return out;
  }
+ // V53 foliage: curved individual branch sprays instead of stacked cone silhouettes.
+ function foliageGeometry(palm){
+  const p=[],col=[],idx=[];const color=new T.Color();
+  function ribbon(points,widths,base,tip){
+   const k=p.length/3;
+   for(let i=0;i<points.length;i++){const a=points[i],prev=points[Math.max(0,i-1)],next=points[Math.min(points.length-1,i+1)],dx=next[0]-prev[0],dz=next[2]-prev[2],l=Math.hypot(dx,dz)||1;
+    color.set(base).lerp(new T.Color(tip),i/(points.length-1));
+    for(const s of [-1,1]){p.push(a[0]-dz/l*widths[i]*s,a[1],a[2]+dx/l*widths[i]*s);col.push(color.r,color.g,color.b);}
+    if(i){const j=k+i*2;idx.push(j-2,j-1,j,j-1,j+1,j);}
+   }
+  }
+  if(palm){
+   for(let j=0;j<11;j++){const a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a),len=.32+random()*.13;
+    for(let k=1;k<19;k++){const t=k/20,reach=len*t,y=.96+.16*Math.sin(t*3)-.28*t*t;
+     for(const side of [-1,1]){const w=.095*Math.sin(t*Math.PI)*side;const x=dx*reach,z=dz*reach;
+      ribbon([[x,y,z],[x+dx*.045-dz*w*.65,y-.025,z+dz*.045+dx*w*.65],[x+dx*.075-dz*w,y-.075,z+dz*.075+dx*w]],[.005,.012,0],'#285b27','#88aa42');
+     }
+    }
+   }
+  }else{
+   for(let j=0;j<22;j++){const t=j/23,y=.18+t*.79,a=j*2.39996,len=.29*Math.pow(1-t,.8)*( .75+random()*.35),dx=Math.cos(a),dz=Math.sin(a);
+    for(let k=1;k<9;k++){const f=k/9,x=dx*len*f,z=dz*len*f,yy=y-.065*f+.045*f*f;
+     for(const s of [-1,1]){const w=len*.32*Math.sin(f*Math.PI)*s;
+      ribbon([[x,yy,z],[x+dx*len*.13-dz*w,yy+.015,z+dz*len*.13+dx*w],[x+dx*len*.24-dz*w*.85,yy+.035,z+dz*len*.24+dx*w*.85]],[.008,.025*(1-t*.6),0],'#23443d','#73978b');
+      ribbon([[x,yy+.012,z],[x+dx*len*.13-dz*w,yy+.03,z+dz*len*.13+dx*w],[x+dx*len*.24-dz*w*.85,yy+.046,z+dz*len*.24+dx*w*.85]],[.003,.014*(1-t*.6),0],'#8ba9b1','#e4edf1');
+     }
+    }
+   }
+  }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();return g;
+ }
+ function realisticTrees(places,palm){
+  for(let v=0;v<3;v++){const subset=places.filter((_,i)=>i%3===v),items=subset.map(a=>[a[0],terrainHeight(a[0],a[1],!palm),a[1],[a[2],a[2],a[2]],[0,a[3],0]]);
+   if(!items.length)continue;
+   const leaves=batch(foliageGeometry(palm),'#ffffff',items,{vertexColors:true,side:T.DoubleSide,roughness:.85});
+   leaves.material.onBeforeCompile=sh=>{sh.uniforms.windTime=motion;sh.vertexShader='uniform float windTime;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.x+=sin(windTime*1.4+position.y*8.)*.009*position.y*position.y;');};
+   const trunks=subset.map(a=>[a[0],terrainHeight(a[0],a[1],!palm)+a[2]*.46,a[1],[a[2]*(palm?.035:.045),a[2]*.92,a[2]*(palm?.035:.045)],[0,a[3],palm?.035:0]]);
+   const trunk=batch(new T.CylinderGeometry(.30,.58,1,12,8),'#79634b',trunks,{roughness:1});
+   trunk.material.onBeforeCompile=sh=>{sh.vertexShader='varying vec3 barkP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbarkP=position;');sh.fragmentShader='varying vec3 barkP;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat grooves=sin(atan(barkP.z,barkP.x)*31.+sin(barkP.y*19.)*2.);diffuseColor.rgb*=.78+.22*grooves*grooves;');};
+  }
+ }
  function frozenStream(){
   const vertices=[],uv=[],indices=[];
   for(let i=0;i<=100;i++){
@@ -271,7 +312,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
    scatter('nature/q-nature150-woodlog-snow',[[-12,7,.63,.65],[-13,9,.48,1.8],[12,-8,.56,2.2]],true);
    scatter('nature/q-nature150-rock-snow-6',[...grove(-15,8,10,4,.7,2.2),...grove(16,-8,9,4,.65,1.7)],true);
    scatter('nature/q-nature150-bush-snow-2',[...grove(-13,-8,25,5,.24,.7),...grove(13,9,24,4,.3,.9)],true);
-   scatter('nature/q-nature150-pinetree-snow-5',[...grove(-23,-15,mobile?12:28,9,4,9),...grove(22,15,mobile?12:28,9,4,9)],true);
+   realisticTrees([...grove(-23,-15,mobile?12:28,9,4,9),...grove(22,15,mobile?12:28,9,4,9)],false);
    const peaks=[],drifts=[],cabins=[],roofs=[],windows=[];
    for(let i=0;i<19;i++){const a=i*Math.PI*2/19,r=38+random()*8;peaks.push([Math.cos(a)*r,3,Math.sin(a)*r,[9+random()*8,9+random()*13,9+random()*8],[0,random()*6,0]]);}
    // Mountain silhouettes come from continuous terrain ridge.
@@ -289,9 +330,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
     for(let k=0;k<4;k++){const w=h*(.34-k*.055),y=h*(.32+k*.17);needles.push([x,y,z,[w,h*.39,w]]);caps.push([x,y+h*.07,z,[w*.85,h*.31,w*.85]]);}
     rocks.push([x,.04,z,[.6+random(),.35,.7]]);
    }
-   const pineFallback=[batch(new T.CylinderGeometry(.5,.65,1,6),'#65594b',trunks),batch(new T.ConeGeometry(.5,1,12),'#315c61',needles),batch(new T.ConeGeometry(.5,1,7),'#d5e8ef',caps)];
-   const near=pinePlaces.filter(p=>Math.hypot(p[0],p[1])<19),far=pinePlaces.filter(p=>Math.hypot(p[0],p[1])>=19);
-   Promise.all([scatter('nature/q-stylized-nature-pine-1',near.filter((_,i)=>i%2===0),true),scatter('nature/q-stylized-nature-pine-3',near.filter((_,i)=>i%2!==0),true),scatter('nature/q-nature150-pinetree-snow-2',far.filter((_,i)=>i%2===0),true),scatter('nature/q-nature150-pinetree-snow-4',far.filter((_,i)=>i%2!==0),true)]).then(results=>{if(results.every(Boolean))pineFallback.forEach(m=>m.visible=false);});
+   realisticTrees(pinePlaces,false);
    scatter('nature/q-nature150-rock-snow-4',placeRing(mobile?28:65,10,6,.35,1.5,14),true);
    scatter('nature/q-nature150-bush-snow-1',placeRing(mobile?35:95,10,6,.25,.8,16),true);
    scatter('nature/q-nature150-rock-snow-2',placeRing(35,10,6,.4,1.1,8),true);
@@ -347,8 +386,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
     for(let j=0;j<7;j++){const b=j*Math.PI*2/7;leaves.push([x+.42+Math.cos(b)*.65,h-.03,z+Math.sin(b)*.65,[.34,.10,1.5],[.20,-b+Math.PI/2,0]]);}
     coconuts.push([x+.42,h-.25,z,[.19,.23,.19]]);
    }
-   const palmFallback=[batch(new T.CylinderGeometry(.45,.6,1,7),'#957654',trunks),batch(new T.SphereGeometry(.5,14,8),'#388c52',leaves),batch(new T.IcosahedronGeometry(1,0),'#92703d',coconuts)];
-   Promise.all([scatter('nature/q-nature150-palmtree-1',palmPlaces.filter((_,i)=>i%3===0)),scatter('nature/q-nature150-palmtree-2',palmPlaces.filter((_,i)=>i%3===1)),scatter('nature/q-nature150-palmtree-3',palmPlaces.filter((_,i)=>i%3===2))]).then(results=>{if(results.every(Boolean))palmFallback.forEach(m=>m.visible=false);});
+   realisticTrees(palmPlaces,true);
    scatter('nature/q-stylized-nature-grass-common-tall',placeRing(mobile?75:180,9.4,5.4,.16,.42,2.5));
    scatter('nature/q-stylized-nature-fern-1',placeRing(mobile?18:45,10,5.8,.35,.8,2));
    scatter('nature/q-stylized-nature-bush-common-flowers',placeRing(20,10,6,.35,.75,1.8));
