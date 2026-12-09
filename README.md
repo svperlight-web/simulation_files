@@ -1,5 +1,7 @@
 # REBUILT Fuel Sandbox
 
+**[Play the simulator online](https://svperlight-web.github.io/fuel-lab/?build=45.3)**
+
 Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The local package includes the field model. GitHub Pages can load the same model from its pinned FortFRC source commit.
 
 | Xbox-style controller | Keyboard | Action |

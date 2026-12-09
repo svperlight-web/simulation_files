@@ -1,0 +1,62 @@
+// A grid of fabric control points with fixed rail attachments. The same
+// surface drives the rendered strands and the fuel clearance envelope.
+const lastU=12,lastV=10,stride=lastV+1;
+const maxStretch=.09;
+
+export function createHopperFabric(){
+    const count=(lastU+1)*stride;
+    return {
+        height:new Float32Array(count),
+        velocity:new Float32Array(count),
+        force:new Float32Array(count),
+        peak:0,
+        revision:0
+    };
+}
+
+export function fabricHeight(fabric,u,v){
+    if(!fabric?.peak||u<=0||u>=1||v<=0||v>=1)return 0;
+    const x=u*lastU,z=v*lastV;
+    const i=Math.floor(x),j=Math.floor(z),tx=x-i,tz=z-j;
+    const k=i*stride+j,h=fabric.height;
+    const left=h[k]+(h[k+1]-h[k])*tz;
+    const right=h[k+stride]+(h[k+stride+1]-h[k+stride])*tz;
+    return left+(right-left)*tx;
+}
+
+export function stepHopperFabric(fabric,pose,contacts,dt){
+    const {height,velocity,force}=fabric;
+    if(!contacts.length&&!fabric.peak)return;
+    const span=pose.front-pose.back,width=pose.width*2;
+    const radius=.105;
+    force.fill(0);
+    for(const {x,z,pressure} of contacts){
+        const u=(x-pose.back)*lastU/span,v=(z+pose.width)*lastV/width;
+        const nearU=radius*lastU/span,nearV=radius*lastV/width;
+        for(let i=Math.max(1,Math.ceil(u-nearU));i<=Math.min(lastU-1,Math.floor(u+nearU));i++){
+            for(let j=Math.max(1,Math.ceil(v-nearV));j<=Math.min(lastV-1,Math.floor(v+nearV));j++){
+                const d=((i-u)/nearU)**2+((j-v)/nearV)**2;
+                if(d<1)force[i*stride+j]+=pressure*(1-d)**2*54;
+            }
+        }
+    }
+    const damping=Math.exp(-13*dt);
+    // Use the old heights for all spring forces before advancing any point.
+    for(let i=1;i<lastU;i++)for(let j=1;j<lastV;j++){
+        const k=i*stride+j,h=height[k];
+        const neighbors=height[k-stride]+height[k+stride]+height[k-1]+height[k+1];
+        const acceleration=Math.min(82,force[k])+380*(neighbors-4*h)-275*h;
+        velocity[k]=(velocity[k]+dt*acceleration)*damping;
+    }
+    let peak=0;
+    for(let i=1;i<lastU;i++)for(let j=1;j<lastV;j++){
+        const k=i*stride+j;
+        const next=height[k]+velocity[k]*dt;
+        height[k]=Math.max(0,Math.min(maxStretch,next));
+        if(next<=0||next>=maxStretch)velocity[k]=0;
+        peak=Math.max(peak,height[k]);
+    }
+    if(!contacts.length&&peak<.0001){height.fill(0);velocity.fill(0);peak=0;}
+    fabric.peak=peak;
+    fabric.revision++;
+}

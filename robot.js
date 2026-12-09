@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
-import {hopperNetRails,hopperNetPose,netWeight} from './fuel-flow.js?v=11';
+import {fabricHeight} from './hopper-net.js?v=1';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=17';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -63,9 +64,15 @@ function remove620LooseFasteners(wrapper) {
     return removed;
 }
 
-function buildHopperNet(wrapper,id){
+let wovenFabric;
+async function buildHopperNet(wrapper,id){
     const anchors=hopperNetRails[id];
     if(!anchors)return null;
+    wovenFabric??=loader.loadAsync('./hopper-fabric.glb').then(({scene})=>{
+        const mesh=scene.getObjectByProperty('isMesh',true);
+        return mesh.geometry;
+    });
+    const geometry=(await wovenFabric).clone();
     wrapper.traverse(mesh=>{
         if(!mesh.isMesh)return;
         for(let node=mesh;node&&node!==wrapper;node=node.parent){
@@ -75,33 +82,47 @@ function buildHopperNet(wrapper,id){
             }
         }
     });
-    const [back,,,,open,,width]=anchors;
-    const rows=Math.max(5,Math.round((open-back)/.034)),columns=Math.round(width*2/.034);
-    const samples=[];
-    for(let i=0;i<=rows;i++)for(let j=0;j<=columns;j++){
-        const x=i/rows,z=j/columns;
-        if(i<rows)samples.push(x,z,(i+1)/rows,z);
-        if(j<columns)samples.push(x,z,x,(j+1)/columns);
+    const [back,,,,,,width]=anchors;
+    const positions=geometry.getAttribute('position').setUsage(T.DynamicDrawUsage);
+    geometry.getAttribute('normal').setUsage(T.DynamicDrawUsage);
+    const coordinates=geometry.getAttribute('uv');
+    const source=positions.array.slice();
+    const samples=new Map(),pointSamples=[];
+    for(let i=0;i<positions.count;i++){
+        const u=coordinates.getX(i),v=coordinates.getY(i);
+        const key=u+':'+v;
+        if(!samples.has(key))samples.set(key,{u,v});
+        pointSamples.push(samples.get(key));
     }
-    const positions=new T.BufferAttribute(new Float32Array(samples.length/2*3),3).setUsage(T.DynamicDrawUsage);
-    const geometry=new T.BufferGeometry().setAttribute('position',positions);
-    const material=new T.LineBasicMaterial({color:id==='9072'?0xd98c3d:id==='1114'?0x9e2027:0x242935});
-    const net=new T.LineSegments(geometry,material);
-    net.name='Anchored hopper net';
+    const material=new T.MeshStandardMaterial({
+        color:id==='9072'?0xc88037:id==='1114'?0xa72e3b:0x313a47,
+        roughness:.84,metalness:0
+    });
+    const net=new T.Mesh(geometry,material);
+    net.name='Blender woven hopper fabric';
     net.frustumCulled=false;
     wrapper.add(net);
-    let lastPose=-1,lastLoad=-1;
-    return (pose,load)=>{
-        if(Math.abs(pose-lastPose)<.001&&Math.abs(load-lastLoad)<.001)return;
-        lastPose=pose;lastLoad=load;
+    let lastPose=-1,lastRevision=-1,lastFabric;
+    return (pose,fabric)=>{
+        const revision=fabric?.revision??0;
+        if(Math.abs(pose-lastPose)<.001&&revision===lastRevision&&fabric===lastFabric)return;
+        lastPose=pose;lastRevision=revision;lastFabric=fabric;
         const {front,frontY,backY}=hopperNetPose(id,pose);
-        for(let i=0;i<samples.length;i+=2){
-            const along=samples[i],across=samples[i+1]*2-1;
-            const pinned=netWeight(along,across);
-            const y=T.MathUtils.lerp(backY,frontY,along)+(load-.009*pose)*pinned;
-            positions.setXYZ(i/2,T.MathUtils.lerp(back,front,along),y,across*width);
+        for(const sample of samples.values()){
+            const {u,v}=sample;
+            // Coordinates travel between the embedded rail loops. Retain the
+            // authored strand diameter and crossing relief at every pose.
+            sample.dx=T.MathUtils.lerp(back,front,u)-u*.60;
+            sample.dy=T.MathUtils.lerp(backY,frontY,u)+fabricHeight(fabric,u,v)-hopperNetSag(u,v,pose);
+            sample.dz=(v-.5)*(width*2-.66);
+        }
+        for(let i=0;i<pointSamples.length;i++){
+            const {dx,dy,dz}=pointSamples[i];
+            const k=i*3;
+            positions.setXYZ(i,source[k]+dx,source[k+1]+dy,source[k+2]+dz);
         }
         positions.needsUpdate=true;
+        geometry.computeVertexNormals();
     };
 }
 
@@ -153,7 +174,7 @@ export async function loadRobot(row) {
         }
     }
     wrapper.updateMatrixWorld(true);
-    const fabric=buildHopperNet(wrapper,row.id);
+    const fabric=await buildHopperNet(wrapper,row.id);
     const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
         .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
         .sort((a,b)=>a.pivot.z-b.pivot.z);
@@ -179,7 +200,7 @@ export async function loadRobot(row) {
                 .multiply(hoodReference).premultiply(hoodParent)
                 .multiply(hoodParentInverse);
         },
-        apply({deploy,secondaryDeploy,hopper,netFlex=0,aim,aims,spin,clock}) {
+        apply({deploy,secondaryDeploy,hopper,netFabric,aim,aims,spin,clock}) {
         for(const t of tracks){
             let sample=0;
             switch(t.mode){
@@ -203,7 +224,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
-        fabric?.(Math.max(deploy,hopper),netFlex);
+        fabric?.(Math.max(deploy,hopper),netFabric);
     }};
 }
 

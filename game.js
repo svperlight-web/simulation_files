@@ -1,15 +1,15 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=11';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=17';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
-import {fuelChannel,shooterProfile} from './shooters.js?v=15';
+import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=30';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=31';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=23';
-import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=30';
+import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
 const $=id=>document.getElementById(id);
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -120,7 +120,7 @@ const inst=new T.Object3D();
 const balls=[];
 const grid=new FuelGrid();
 let activeModel=null,body=null,robot=null,run=0,loading=true,paused=false,driveView=0;
-let hopper=false,deploy=0,extend=0,spin=0,lastFire=0,nextRelease=0,shots=0,elapsed=0,initialClock=0;
+let hopper=false,deploy=0,extend=0,spin=0,lastFire=0,releaseCredit=0,shots=0,elapsed=0,initialClock=0;
 let captured=[],stored=[],arrows=[],aim=0,nextLane=0;
 const up=vec(0,1,0);
 let clocks={}, intakeSide=0, secondaryDeploy=0, previousInputs={};
@@ -192,15 +192,16 @@ function spawnBalls(){
         else if(i<104){x=(i%8-3.5)*.175;z=(Math.floor(i/8)-6)*.175;}
         else {let j=i-104; x=(j<24?-1:1)*(5.0+(j%6)*.183);z=(Math.floor((j%24)/6)-1.5)*.20+.17;}
         const seed=staging?.[i];
+        const seedY=seed?seed.y+RADIUS-.075:RADIUS+.005;
         if(seed?.staged){
             // Chute inventory shows in its physical location until an outpost
             // release is implemented. It is outside the playable boundary.
-            balls.push({staged:seed,state:'outpost'});
+            balls.push({staged:{...seed,y:seedY},state:'outpost'});
             continue;
         }
-        const b=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,seed?.y??RADIUS+.005,z)
-            .setCcdEnabled(true).setLinearDamping(.19).setAngularDamping(.24));
-        const collider=world.createCollider(R.ColliderDesc.ball(RADIUS).setCollisionGroups(FUEL).setMass(.215).setFriction(.53).setRestitution(.43),b);
+        const b=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,seedY,z)
+            .setCcdEnabled(true).setLinearDamping(.145).setAngularDamping(.31));
+        const collider=world.createCollider(R.ColliderDesc.ball(RADIUS).setCollisionGroups(FUEL).setMass(.215).setFriction(.49).setRestitution(.37),b);
         balls.push({body:b,collider,state:'floor'});
     }
 }
@@ -279,6 +280,10 @@ function setup(row){
     activeModel.stowedWall=max[0];
     activeModel.intakeSamples={};
     activeModel.intakeBlocked=new Map();
+    activeModel.nextRaisedIntake=0;
+    activeModel.nextUpperRoute=0;
+    activeModel.nextHopperRoute=0;
+    activeModel.intakeContact=null;
     if(verify)activeModel.testFuel=packingCells(row.id).map(point=>vec(...point));
 
     activeModel.hopperVelocity=vec();
@@ -309,7 +314,7 @@ function setup(row){
         fuelWall(0,.102,sign*bumperZ,bumperX,.036,.020,bumperGroup);
         fuelWall(sign*bumperX,.102,0,.020,.036,bumperZ,bumperGroup);
     }
-    hopper=false;deploy=0;secondaryDeploy=0;intakeSide=0;stowOverride=false;extend=0;spin=0;aim=0;lastFire=0;nextRelease=0;shots=0;elapsed=0;
+    hopper=false;deploy=0;secondaryDeploy=0;intakeSide=0;stowOverride=false;extend=0;spin=0;aim=0;lastFire=0;releaseCredit=0;shots=0;elapsed=0;
     wheels.fill(0);clocks={};captured=[];stored=[];arrows=[];nextLane=0;run=0;
     spawnBalls();
     if(verify){testExits.length=0;lastLaunch=null;peakParallel=0;}
@@ -403,7 +408,7 @@ function currentIntakes(){
     if(secondaryDeploy>.61)routes.push(activeModel.rearRoute);
     return routes;
 }
-function reserveIntake(axis,sign,transfer,ignore){
+function reserveIntake(axis,sign,transfer,ignore,allowDrop=false){
     const across=axis==='x'?'z':'x';
     const i=axis==='x'?0:2,j=axis==='x'?2:0;
     const {min,max}=activeModel.bin;
@@ -421,7 +426,8 @@ function reserveIntake(axis,sign,transfer,ignore){
         lower+(upper-lower)*k/slices);
     const lanes=[near,...search];
     const top=max[1]-inset+(activeModel.bin.flex??0),bottom=min[1]+inset;
-    const preferred=activeModel.row.id==='9072'?top:clamp(transfer.y+.034,bottom,top);
+    const deepTransfer=activeModel.row.id==='9072';
+    const preferred=deepTransfer?top:clamp(transfer.y+.034,bottom,top);
     const levels=Math.max(1,Math.ceil((top-bottom)/(fineClearance?.027:.04)));
     const heights=[preferred,...Array.from({length:levels+1},(_,k)=>bottom+(top-bottom)*k/levels)]
         .sort((a,b)=>Math.abs(a-preferred)-Math.abs(b-preferred));
@@ -445,7 +451,7 @@ function reserveIntake(axis,sign,transfer,ignore){
     }
     const measuredUpperPath=nearby.length>0&&Boolean(activeModel.bin.cad);
     const straightTransfer=activeModel.row.id==='6328'||activeModel.row.id==='1706';
-    const landingOffsets=nearby.length&&!straightTransfer?
+    const landingOffsets=deepTransfer?[0,-.047,-.083,-.121,.044]:nearby.length&&!straightTransfer?
         (measuredUpperPath?[0,-.048,.055,-.092]:[0,-.024,.024]):[0];
     const laneCount=orderedLanes.length,offsetCount=landingOffsets.length;
     const pocketClearance=new Uint8Array((rows+1)*laneCount*offsetCount);
@@ -476,13 +482,24 @@ function reserveIntake(axis,sign,transfer,ignore){
                         const key=(row*laneCount+j)*offsetCount+k;
                         if(!pocketClearance[key]){
                             const elevated=nearby.length>0&&point.y>lo+FUEL_DIAMETER*.62;
-                            const supported=!elevated||stored.some(({local})=>local.y<point.y-RADIUS&&
+                            const supported=allowDrop||!elevated||stored.some(({local})=>local.y<point.y-RADIUS&&
                                 local.distanceToSquared(point)<(FUEL_DIAMETER+.044)**2);
                             const fits=point.y>=lo&&point.y<=hi&&supported&&free(point,point);
                             pocketClearance[key]=fits?1:2;
                         }
-                        if(pocketClearance[key]===1&&free(entry,point))
-                            return {point:point.clone(),entrance:entry.clone(),rise};
+                        if(pocketClearance[key]!==1||!free(entry,point))continue;
+                        const seat=deepTransfer&&offset<0;
+                        if(seat){
+                            const intermediate=entry.clone();
+                            const steps=Math.ceil(entry.distanceTo(point)/.024);
+                            let clear=true;
+                            for(let n=1;n<steps;n++){
+                                intermediate.copy(entry).lerp(point,n/steps);
+                                if(intermediate.x<edge-inset&&!insideHopper(intermediate)){clear=false;break;}
+                            }
+                            if(!clear)continue;
+                        }
+                        return {point:point.clone(),entrance:entry.clone(),rise,seat};
                     }
                 }
             }
@@ -498,7 +515,12 @@ function insideHopper(point){
         point.z>=min[2]+clearance&&point.z<=max[2]-clearance;
 }
 function releaseIntoHopper(pickup,velocity){
-    const {ball,axis,sign}=pickup;
+    const {ball,axis,sign,loft}=pickup;
+    if(loft&&pickup.index>=pickup.points.length){
+        const spin=up.clone().cross(loft).multiplyScalar(1/RADIUS);
+        storeFuel(ball,ball.local,loft,spin);
+        return;
+    }
     const speed=velocity.clone();
     // The receiving rollers slow the handoff, but retain its lateral motion.
     speed.multiplyScalar(.36).clampLength(0,1.3);
@@ -522,7 +544,8 @@ function releaseIntoHopper(pickup,velocity){
 }
 function moveHopperWalls(){
     const {bin,row,hopperTravel,stowedWall}=activeModel;
-    bin.netPose=hopperNetPose(row.id,Math.max(deploy,extend));
+    bin.pose=Math.max(deploy,extend);
+    bin.netPose=hopperNetPose(row.id,bin.pose);
     bin.extension=bin.netPose.extension;
     const extension=hopperTravel*bin.extension;
     bin.max[0]=stowedWall+extension;
@@ -548,13 +571,16 @@ function advanceIntake(pickup,dt){
         ball.retryIntakeAt=elapsed+.40;
         return true;
     }
-    if(pickup.index<2){
+    if(pickup.index<2&&!(pickup.raised&&pickup.index===1)){
         moveThrough(pickup,points.slice(0,2),dt,5.0);
         return false;
     }
     const target=points[pickup.index],current=ball.local;
     const probe=current.clone().lerp(target,Math.min(1,dt*3.85/Math.max(1e-6,target.distanceTo(current))));
     function passable(from,to){
+        const inHopper=pickup.index>(pickup.stagedTransfer?2:1)||
+            (!(pickup.stagedTransfer&&pickup.index===1)&&to.distanceToSquared(target)<1e-9);
+        if(pickup.upperRoute&&inHopper&&!insideHopper(to))return false;
         return hasClearance(from,to)&&captured.every(other=>other===pickup||clearsBall(from,to,other.ball.local));
     }
     if(!passable(current,probe)){
@@ -567,12 +593,16 @@ function advanceIntake(pickup,dt){
             const opening=reserveIntake(axis,sign,current,pickup);
             if(opening){
                 pickup.index=2;
+                pickup.loft=null;
+                pickup.upperRoute=false;
+                pickup.stagedTransfer=false;
+                pickup.seat=opening.seat;
                 points.splice(2,points.length-2,...(opening.rise?[opening.rise]:[]),opening.entrance,opening.point);
                 pickup.blocked=0;
             }
         }
         if(pickup.blocked>.28){
-            pickup.returning=[points[1],points[0],pickup.mouth];
+            pickup.returning=pickup.index<2?[points[0],pickup.mouth]:[points[1],points[0],pickup.mouth];
             pickup.index=0;
         }
         return false;
@@ -586,15 +616,209 @@ function advanceIntake(pickup,dt){
     // the lip and climb, the ball settles under the hopper's rigid bodies.
     const pocket=points.at(-1);
     const [floor]=hopperHeights(activeModel.bin,pocket.x,RADIUS,pocket.z);
-    const upperPocket=activeModel.row.id!=='6328'&&pocket.y>floor+RADIUS;
+    const upperPocket=pickup.upperRoute||(activeModel.row.id!=='6328'&&pocket.y>floor+RADIUS);
     // The intake carries fuel clear of the supporting layer before releasing
     // it. The pocket comes from the current ball positions, so its location
     // changes as the pile rolls and settles.
     const lifting=upperPocket&&current.distanceToSquared(pocket)>(RADIUS*.36)**2;
-    if(pickup.index<points.length&&(!insideHopper(current)||lifting))return false;
+    const {min,max}=activeModel.bin;
+    const dimension=axis==='x'?0:2;
+    const edge=sign>0?max[dimension]:min[dimension];
+    const inletDepth=(edge-current[axis])*sign;
+    const targetDepth=(edge-pocket[axis])*sign;
+    // Finish the handoff clear of the inlet when the reserved route can
+    // carry the ball farther inward. This leaves the lip open for the next ball.
+    const clearingLip=inletDepth<Math.min(targetDepth-.008,RADIUS*1.52);
+    const followingChute=pickup.seat&&current.distanceToSquared(pocket)>.029**2;
+    if(pickup.index<points.length&&(!insideHopper(current)||lifting||clearingLip||followingChute||pickup.loft))return false;
     releaseIntoHopper(pickup,pickup.handoffVelocity);
     return true;
 }
+// A crowded lower path can still have room above the pile. Try a
+// higher exit from the roller only when the entire approach is clear.
+function reserveRaisedIntake(touch,lift,axis,sign){
+    const bin=activeModel.bin;
+    if(!bin.cad||!stored.length||run<activeModel.nextRaisedIntake)return null;
+    activeModel.nextRaisedIntake=run+12;
+    const across=axis==='x'?'z':'x',widthAxis=axis==='x'?2:0;
+    const exits=bin.rollerBed?[[0,.13],[-.078,.13],[.078,.13],[0,.22]]:[[0,.13],[0,.22]];
+    for(const [side,rise] of exits){
+        const high=lift.clone();
+        high[across]=clamp(lift[across]+side,bin.min[widthAxis]+RADIUS+.008,bin.max[widthAxis]-RADIUS-.008);
+        const [floor,roof]=hopperHeights(bin,high.x,RADIUS+.01,high.z);
+        high.y=Math.min(lift.y+rise,roof-.008);
+        if(high.y<floor||high.y<lift.y+(bin.rollerBed?.038:.055))continue;
+        if(!hasClearance(touch,high)||captured.some(({ball})=>!clearsBall(touch,high,ball.local)))continue;
+        const reservation=reserveIntake(axis,sign,high,undefined,Boolean(bin.rollerBed));
+        if(reservation)return {reservation,lift:high};
+    }
+    return null;
+}
+// Use the roller's upper exit when the direct, low transfer is crowded.
+// Every waypoint fits a whole ball in the measured hopper envelope, and
+// the swept sphere must clear the stored and currently incoming fuel.
+function upperIntakeRoute(touch,lift,axis,sign){
+    if(!stored.length||run<activeModel.nextUpperRoute)return null;
+    activeModel.nextUpperRoute=run+16;
+    const bin=activeModel.bin,{min,max}=bin;
+    const forward=axis==='x'?0:2,side=axis==='x'?2:0;
+    const across=axis==='x'?'z':'x';
+    const edge=(sign>0?max:min)[forward];
+    const radius=RADIUS+.006;
+    const free=(a,b)=>hasClearance(a,b)&&captured.every(other=>
+        clearsBall(a,b,other.ball.local)&&clearsBall(a,b,other.points.at(-1)));
+    const makePoint=(depth,width,level)=>{
+        const point=vec();
+        point[axis]=edge-sign*depth;
+        point[across]=clamp(width,min[side]+radius,max[side]-radius);
+        const [floor,roof]=hopperHeights(bin,point.x,radius,point.z);
+        point.y=roof+(floor-roof)*level;
+        return floor+.006<roof&&insideHopper(point)?point:null;
+    };
+    const staysInside=(a,b)=>{
+        if(!free(a,b))return false;
+        const steps=Math.ceil(a.distanceTo(b)/.025),sample=vec();
+        for(let n=1;n<steps;n++)if(!insideHopper(sample.copy(a).lerp(b,n/steps)))return false;
+        return true;
+    };
+    const minDepth=radius+.006,maxDepth=max[forward]-min[forward]-radius;
+    const exits=[];
+    const sideRollers=bin.id==='1114';
+    const offsets=sideRollers?[0,-.078,.078,-.15,.15,-.222,.222]:[0,-.078,.078,-.15,.15];
+    for(const depth of [minDepth,minDepth+.045,minDepth+.09]){
+        if(depth>=maxDepth)continue;
+        for(const offset of offsets){
+            const point=makePoint(depth,lift[across]+offset,.12);
+            if(point&&point.y<=lift.y+(sideRollers?.35:.23)&&free(touch,point))exits.push(point);
+        }
+    }
+    if(!exits.length)return null;
+    // A distant shelf can be fed by a brief roller toss. Check the
+    // complete arc against the current pile and the measured shell before
+    // letting the rigid body carry the momentum through the hopper.
+    const toss=(from,to)=>{
+        for(const time of [.20,.26,.32]){
+            const speed=to.clone().sub(from).multiplyScalar(1/time);
+            speed.y+=4.905*time;
+            if(speed.lengthSq()>2.75**2)continue;
+            const previous=from.clone(),sample=vec();
+            let clear=true;
+            for(let i=1;i<=12;i++){
+                const t=time*i/12;
+                sample.copy(from).addScaledVector(speed,t);
+                sample.y-=4.905*t*t;
+                if(!insideHopper(sample)||!free(previous,sample)){clear=false;break;}
+                previous.copy(sample);
+            }
+            if(clear)return speed;
+        }
+        return null;
+    };
+    for(let depth=maxDepth-.012;depth>=minDepth+.07;depth-=.053){
+        for(const offset of offsets){
+            for(const level of [.1,.36,.59]){
+                const target=makePoint(depth,lift[across]+offset,level);
+                if(!target||!free(target,target))continue;
+                for(const exit of exits){
+                    if(depth>.38){
+                        const loft=toss(exit,target);
+                        if(loft)return {points:[exit],loft};
+                        continue;
+                    }
+                    if(staysInside(exit,target))return {points:[exit,target]};
+                    const bend=makePoint((edge-exit[axis])*sign,target[across],.19);
+                    if(bend&&staysInside(exit,bend)&&staysInside(bend,target))return {points:[exit,bend,target]};
+                }
+            }
+        }
+    }
+    return null;
+}
+function reserveHopperRoute(touch,lift,axis,sign){
+    // Search the free volume around a crowded inlet. A clear landing
+    // position alone is insufficient if the ball cannot roll to it.
+    if(axis!=='x'||sign!==1||!['1114','1690','9072'].includes(activeModel.row.id)||
+        !stored.length||run<activeModel.nextHopperRoute)return null;
+    activeModel.nextHopperRoute=run+16;
+    const {bin}=activeModel,{min,max}=bin;
+    const inset=RADIUS+.005,step=.041;
+    const far=min[0]+inset,near=max[0]-inset;
+    const bottom=min[1]+inset,edge=min[2]+inset;
+    const nx=Math.floor((near-far)/step)+1;
+    const ny=Math.floor((max[1]+bin.flex-inset-bottom)/step)+1;
+    const nz=Math.floor((max[2]-inset-edge)/step)+1;
+    const obstacles=stored.map(({local})=>local);
+    for(const {ball,points} of captured)obstacles.push(ball.local,points.at(-1));
+    for(const {ball} of arrows)obstacles.push(ball.local);
+    const free=(a,b)=>obstacles.every(point=>clearsBall(a,b,point));
+    if(!free(touch,lift))return null;
+    const nodes=new Array(nx*ny*nz),queue=[];
+    function node(ix,iy,iz){
+        if(ix<0||iy<0||iz<0||ix>=nx||iy>=ny||iz>=nz)return null;
+        const key=(ix*ny+iy)*nz+iz;
+        if(nodes[key]!==undefined)return nodes[key];
+        const p=vec(near-ix*step,bottom+iy*step,edge+iz*step);
+        return nodes[key]=insideHopper(p)&&free(p,p)?{p,ix,iy,iz,parent:null}:null;
+    }
+    const middle=vec();
+    const connects=(a,b)=>insideHopper(middle.copy(a).lerp(b,.5))&&free(a,b);
+    for(let ix=0;ix<Math.min(nx,4);ix++)for(let iy=0;iy<ny;iy++)for(let iz=0;iz<nz;iz++){
+        const seed=node(ix,iy,iz);
+        if(!seed||Math.abs(seed.p.z-lift.z)>.20||seed.p.y<lift.y-.07||
+            seed.p.y>lift.y+.23||!free(lift,seed.p))continue;
+        // Outside the bay the ball follows the existing roller transfer.
+        // Once inside, its whole diameter must fit for the rest of the path.
+        let entered=false,valid=true;
+        for(let t=0;t<=1;t+=.125){
+            if(insideHopper(middle.copy(lift).lerp(seed.p,t)))entered=true;
+            else if(entered){valid=false;break;}
+        }
+        if(!valid)continue;
+        seed.parent=lift;
+        seed.depth=1;
+        queue.push(seed);
+    }
+    let best=null,bestScore=-Infinity;
+    for(let i=0;i<queue.length;i++){
+        const next=queue[i],p=next.p;
+        const [floor,roof]=hopperHeights(bin,p.x,inset,p.z);
+        const backed=obstacles.some(ball=>ball.y<p.y-.046&&ball.distanceToSquared(p)<(.172)**2);
+        const support=p.y-floor<.050||backed;
+        if(support&&near-p.x>.052){
+            const score=(near-p.x)*1.2-(roof-p.y)*(bin.id==='1114'?2.8:1.5)-next.depth*.008;
+            if(score>bestScore){best=next;bestScore=score;}
+        }
+        for(const [dx,dy,dz] of hopperRouteSteps){
+            const neighbor=node(next.ix+dx,next.iy+dy,next.iz+dz);
+            if(!neighbor||neighbor.parent||!connects(p,neighbor.p))continue;
+            neighbor.parent=next;
+            neighbor.depth=next.depth+1;
+            queue.push(neighbor);
+        }
+    }
+    if(!best)return null;
+    const path=[];
+    for(let next=best;next!==lift;next=next.parent)path.push(next.p);
+    path.reverse();
+    const simplified=[path[0]];
+    for(let i=1;i<path.length;){
+        let last=path.length-1;
+        // Keep shell checks along the path when skipping graph vertices.
+        const a=simplified.at(-1);
+        for(;last>i;last--){
+            const b=path[last];
+            const steps=Math.ceil(a.distanceTo(b)/.018);
+            if(free(a,b)&&Array.from({length:steps-1},(_,k)=>k+1).every(k=>
+                insideHopper(middle.copy(a).lerp(b,k/steps))))break;
+        }
+        simplified.push(path[last]);
+        i=last+1;
+    }
+    return {points:[lift,...simplified],stagedTransfer:true};
+}
+const hopperRouteSteps=[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1],
+    [-1,1,0],[1,1,0],[-1,-1,0],[1,-1,0],[0,1,-1],[0,1,1],[0,-1,-1],[0,-1,1]];
+
 function intakeFuel(routes){
     if(!routes.length||captured.length>=3)return;
     const rotation=quat(body),inverse=rotation.clone().invert(),center=body.translation();
@@ -632,14 +856,27 @@ function intakeFuel(routes){
                 !clearsBall(touch,lift,other.ball.local)||other.points.some(p=>!clearsBall(touch,lift,p))))continue;
             const lane=axis+':'+sign+':'+Math.round(lift[across]/.06);
             if((activeModel.intakeBlocked.get(lane)??0)>run)continue;
-            const reservation=reserveIntake(axis,sign,lift);
+            let reservation=reserveIntake(axis,sign,lift),handoff=lift;
+            let upperRoute=null;
             if(!reservation){
-                activeModel.intakeBlocked.set(lane,run+6);
-                continue;
+                const raised=reserveRaisedIntake(touch,lift,axis,sign);
+                if(raised){
+                    reservation=raised.reservation;
+                    handoff=raised.lift;
+                }else{
+                    upperRoute=upperIntakeRoute(touch,lift,axis,sign)??reserveHopperRoute(touch,lift,axis,sign);
+                    if(!upperRoute){
+                        if(activeModel.bin.cad)activeModel.intakeContact={lift,axis,sign,until:run+19};
+                        activeModel.intakeBlocked.set(lane,run+10);
+                        continue;
+                    }
+                }
             }
             carryFuel(ball,'intake',entry);
-            const points=[touch,lift,...(reservation.rise?[reservation.rise]:[]),reservation.entrance,reservation.point];
-            captured.push({ball,index:0,points,axis,sign,mouth:entry,handoffVelocity:vec()});
+            const points=upperRoute?[touch,...upperRoute.points]:
+                [touch,handoff,...(reservation.rise?[reservation.rise]:[]),reservation.entrance,reservation.point];
+            captured.push({ball,index:0,points,axis,sign,mouth:entry,
+                raised:Boolean(upperRoute)||handoff!==lift,seat:reservation?.seat,upperRoute:Boolean(upperRoute),stagedTransfer:upperRoute?.stagedTransfer,loft:upperRoute?.loft,handoffVelocity:vec()});
             sound('pickup');
             if(captured.length>=3)return;
         }
@@ -680,7 +917,7 @@ function feed(dt,cmd){
         const pass=cmd.pass&&!cmd.shoot;
         const flight=activeModel.shooter.flight;
         const target=vec(...aimedHub(p).opening);
-        if(pass)target.set((activeModel.hubSide??-1)*(HUB_X+1.72),.075,(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60));
+        if(pass)target.set((activeModel.hubSide??-1)*(HUB_X+1.72),RADIUS,(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60));
         const v=body.linvel(),omega=body.angvel();
         for(const channel of activeModel.channels){
             const {yaw}=channel;
@@ -736,16 +973,23 @@ function feed(dt,cmd){
     }
 
     const shooter=activeModel.shooter;
+    // The bank bounds the aggregate rate across physical lanes and lets
+    // a wide drum discharge several fuel in the same physics tick.
+    releaseCredit=canRelease&&spin>.72?Math.min(turreted?1+shooter.bps*dt:4,releaseCredit+shooter.bps*dt):0;
     const laneCount=activeModel.channels.length;
     const {laneOrder}=activeModel;
     let cursor=nextLane%laneCount;
     let lane=laneOrder[cursor];
-    for(let i=0;i<laneCount&&arrows.some(arrow=>arrow.lane===lane&&(turreted||arrow.index<3));i++){
+    const laneClear=index=>{
+        const entrance=activeModel.channels[index].points[0];
+        return arrows.every(arrow=>arrow.index>=1&&
+            arrow.ball.local.distanceToSquared(entrance)>=clearanceSquared);
+    };
+    for(let i=0;i<laneCount&&!laneClear(lane);i++){
         cursor=(cursor+1)%laneCount;
         lane=laneOrder[cursor];
     }
-    const feederClear=turreted?arrows.every(a=>a.lane!==lane&&a.index>=3):
-        arrows.length<4&&arrows.every(a=>a.index>=(a.lane===lane?3:1));
+    const feederClear=arrows.length<(turreted?6:4)&&laneClear(lane);
     if(canRelease&&spin>.84&&stored.length&&lastFire<=0&&feederClear){
         const channel=activeModel.channels[lane];
         const inlet=channel.points[0];
@@ -771,6 +1015,8 @@ function feed(dt,cmd){
     if(verify)peakParallel=Math.max(peakParallel,arrows.length);
     const currentHood=hoodRotation?robot.hoodRotation(spin):null;
     const ready=[];
+    const guideClear=(point,index)=>arrows.slice(0,index).every(({ball})=>
+        point.distanceToSquared(ball.local)>=clearanceSquared);
     for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
         const channel=activeModel.channels[a.lane];
@@ -790,18 +1036,17 @@ function feed(dt,cmd){
             if(a.index===points.length-1)setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
-        const liftSpeed=turreted?2.6:5.9;
+        const liftSpeed=turreted?4.5:7.9;
         if(a.index<points.length-1){
             const previous=ball.local.clone(),index=a.index;
             const atThroat=moveThrough(a,points.slice(0,-1),dt,liftSpeed);
-            if(!turreted&&arrows.slice(0,i).some(other=>
-                ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+            if(!guideClear(ball.local,i)){
                 ball.local.copy(previous);a.index=index;
                 continue;
             }
             if(!atThroat)continue;
         }
-        if(turreted&&elapsed+STEP*.001<nextRelease)continue;
+        if(turreted&&releaseCredit<1-1e-6)continue;
         const muzzle=globalPoint(points.at(-1));
         const pass=cmd.pass&&!cmd.shoot;
         const direction=forward.clone();
@@ -809,7 +1054,7 @@ function feed(dt,cmd){
         direction.applyQuaternion(quat(body));
         direction.y=0;
         direction.normalize();
-        const passTarget=vec((activeModel.hubSide??-1)*(HUB_X+1.72),.075,(Math.sign(muzzle.z)||1)*clamp(Math.abs(muzzle.z),1.91,2.60));
+        const passTarget=vec((activeModel.hubSide??-1)*(HUB_X+1.72),RADIUS,(Math.sign(muzzle.z)||1)*clamp(Math.abs(muzzle.z),1.91,2.60));
         const passRange=mode==='field'?clamp(passTarget.distanceTo(muzzle),2.8,9):6.5;
         const chassis=body.translation();
         const rotation=body.angvel();
@@ -827,22 +1072,21 @@ function feed(dt,cmd){
             continue;
         }
         const progress=a.boreProgress??0;
-        const released=setBoreProgress(a,throat,opening,dt*(pivot?4.2:5.4));
-        if(!turreted&&arrows.slice(0,i).some(other=>
-            ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+        const released=setBoreProgress(a,throat,opening,dt*(pivot?5.6:7.2));
+        if(!guideClear(ball.local,i)){
             a.boreProgress=progress;setBoreProgress(a,throat,opening,0);
             continue;
         }
         if(!released)continue;
         const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15);
         const v=hubShot?hubLaunchVelocity(muzzle,target,flight):shotVelocity(muzzle,direction,motion,spin,{
-            pass,range:pass?passRange:5,height:pass?.075:muzzle.y,
+            pass,range:pass?passRange:5,height:pass?RADIUS:muzzle.y,
             seed:Math.imul(Number(activeModel.row.id),1597334677)^Math.imul(shots+1,3812015801),
             flight:shooter.flight
         });
         if(turreted){
             ejectFuel(a,muzzle,direction,motion,v,pass);
-            nextRelease=elapsed+1/shooter.bps;
+            releaseCredit=Math.max(0,releaseCredit-1);
             arrows.splice(i--,1);
         }else ready.push({guide:a,muzzle,direction,motion,v,pass});
     }
@@ -850,7 +1094,7 @@ function feed(dt,cmd){
     const released=[];
     for(const shot of ready){
         const {guide,muzzle,direction,motion,v,pass}=shot;
-        if(released.length===4)break;
+        if(releaseCredit<1-1e-6)break;
         if(released.some(point=>point.distanceToSquared(muzzle)<clearanceSquared))continue;
         // Follow the feed immediately when its opening clears. Staggered
         // delivery and simultaneous exits both arise from the actual guides.
@@ -867,6 +1111,7 @@ function feed(dt,cmd){
         ejectFuel(guide,muzzle,direction,motion,v,pass);
         activeModel.channels[guide.lane].lastBall=guide.ball;
         released.push(muzzle);
+        releaseCredit=Math.max(0,releaseCredit-1);
         arrows.splice(arrows.indexOf(guide),1);
     }
 }
@@ -927,7 +1172,7 @@ function tick(cmd){
     const rotation=quat(body).invert();
     const angular=body.angvel();
     const rotating=vec(angular.x,angular.y,angular.z).applyQuaternion(rotation).y;
-    if(stored.length){
+    if(stored.length||activeModel.bin.flex>0){
         const previous=activeModel.hopperVelocity;
         const force=vec((previous.x-v.x)*65,-9.81+clamp((previous.y-v.y)*46,-7,7),(previous.z-v.z)*65)
             .clampLength(0,22).applyQuaternion(rotation);
@@ -942,9 +1187,10 @@ function tick(cmd){
                 activeModel.bin.cad?vec(captured.length?-3.6:-2.2,0,.55*Math.sin(elapsed*17)):
                 vec(captured.length?-1.35:-.6,0,0);
         }
-        activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
+        const contact=activeModel.intakeContact;
+        const blocked=cmd.intake&&!cmd.shoot&&!cmd.pass&&contact&&run<contact.until?contact:null;
+        activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows,blocked,elapsed);
     }
-    if(!stored.length)activeModel.bin.flex*=Math.exp(-STEP*5);
     activeModel.hopperVelocity.set(v.x,v.y,v.z);
     activeModel.hopperYaw=rotating;
 
@@ -1133,7 +1379,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
-        robot.apply({deploy,secondaryDeploy,hopper:extend,netFlex:activeModel.bin.flex,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
+        robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(cameraOffsets[driveView]);
         camera.position.lerp(desired,1-Math.exp(-5*dt));

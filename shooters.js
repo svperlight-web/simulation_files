@@ -1,22 +1,36 @@
-// Muzzle coordinates are in robot-local glTF axes. Rates are simulator
-// tuning estimates, except for Asura's team-published 10 BPS.
+// Muzzle coordinates are in robot-local glTF axes. Rates are aggregate
+// release targets across the whole mechanism.
 const profiles={
     '581':  ['Drum',           14, .42, -.260,.559,-.010,    [-.16,0,.16]],
-    '1114': ['Wide drum',      24, .44, -.210,.746,-.0059,   [-.1416,0,.1416]],
+    '1114': ['Wide drum',      21, .44, -.194,.746,-.0059,   [-.1416,0,.1416]],
     '1425': ['Drum',           12, .45, -.204,.559,-.010,    [-.14,.14]],
     '1678': ['Wide dumper',    26, .44, -.361,.613,.00672,   [-.2016,0,.2016]],
-    '1690': ['Single turret',   7, .79, -.008,.632,-.130, [0]],
-    '1706': ['Twin turrets',   10, .75, -.235,.519,-.040,    [-.224,.220]],
+    '1690': ['Single turret',  13, .79, -.008,.632,-.130, [0]],
+    '1706': ['Twin turrets',   12, .75, -.235,.519,-.040,    [-.224,.220]],
     '4915': ['Single turret',   6, .78, -.135,.579,.041, [0]],
     '5000': ['Single turret',   6, .79,  .064,.577,-.008,   [0]],
     '6328': ['Wide drum',      24, .47, -.235,.572,.00078,   [-.1794,0,.1794]],
-    '7769': ['Wide dumper',    22, .43, -.194,.553,0,       [-.1155,.1155]],
+    '7769': ['Wide dumper',    20, .43, -.194,.553,0,       [-.1155,.1155]],
     '9072': ['Twin turrets',   10, .78, -.211,.48, 0,   [-.19,.19]],
 };
-const exitForward={'1690':[.91,0,.415],'1706':[-.89,0,-.46],'4915':[0,0,-1],'5000':[1,0,0]};
+const exitForward={'1114':[1,0,0],'1690':[.91,0,.415],'1706':[-.89,0,-.46],'4915':[0,0,-1],'5000':[1,0,0]};
+const references={
+    '581': ['Tuning estimate','https://www.chiefdelphi.com/t/team-581-blazing-bulldogs-2026-robot-reveal/516104/35'],
+    '1114': ['Tuning estimate','https://www.youtube.com/watch?v=rNwCYy1jqj4'],
+    '1425': ['Tuning estimate','https://www.youtube.com/watch?v=K3Ftdmvmw1E'],
+    '1678': ['Tuning estimate','https://www.youtube.com/watch?v=QzzE6LV6Vsk'],
+    '1690': ['Counted from one reveal cycle','https://www.chiefdelphi.com/t/orbit-1690-2026-robot-reveal-kepler/515277/19'],
+    '1706': ['Tuning estimate','https://www.youtube.com/watch?v=O2KMy1tlU9M'],
+    '4915': ['Tuning estimate','https://www.youtube.com/watch?v=c2czZJM7ifA'],
+    '5000': ['Team measured 4–8','https://www.chiefdelphi.com/t/frc-5000-hammerheads-2026-build-thread-open-alliance/507502?page=15'],
+    '6328': ['Team technical binder','https://drive.google.com/file/d/1jdVGivUltPaQ3_wGDXRlkQZBLpTBDL2V/view?usp=sharing'],
+    '7769': ['Tuning estimate','https://www.youtube.com/watch?v=2F4Y1YDxtiQ'],
+    '9072': ['Team reported','https://www.chiefdelphi.com/t/team-9072-tigerbots-2026-cad-and-code-release/521421'],
+};
 export function shooterProfile(id){
     const [type,bps,flight,x,y,z,lanes]=profiles[id];
-    return {type,bps,flight,forward:exitForward[id]??[-1,0,0],bpsSource:id==='9072'?'Team reported':'Sim estimate',
+    const [bpsSource,bpsReference]=references[id];
+    return {type,bps,flight,forward:exitForward[id]??[-1,0,0],bpsSource,bpsReference,
         muzzles:lanes.map(offset=>[x,y,z+offset])};
 }
 
@@ -24,7 +38,7 @@ export function shooterProfile(id){
 // shooters have different feed and roller positions even at the same width.
 const feederLandmarks={
     '581':  [[.015,.27,0],[-.112,.302,0],[-.211,.381,0],[-.226,.494,0]],
-    '1114': [[.096,.297,0],[-.093,.324,0],[-.223,.451,0],[-.216,.640,0]],
+    '1114': [[.096,.297,0],[-.093,.324,0],[-.254,.575,0],[-.252,.678,0]],
     '1425': [[.055,.246,0],[-.109,.286,0],[-.156,.407,0],[-.203,.496,0]],
     '1678': [[.096,.248,0],[-.102,.293,0],[-.259,.385,0],[-.337,.533,0]],
     '1690': [[.060,.263,-.085],[-.134,.305,-.187],[-.119,.426,-.180],[-.068,.544,-.157]],

@@ -1,5 +1,5 @@
-import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=23';
-import {shooterProfile} from './shooters.js?v=15';
+import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=24';
+import {shooterProfile} from './shooters.js?v=16';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -64,14 +64,21 @@ export function initMenu({roster,selected,choose,play}){
         const spec=$('robot-spec');
         const heading=document.createElement('h2');heading.textContent=entry.name;
         const list=document.createElement('dl');
-        for(const [label,value] of [
+        for(const [label,value,reference] of [
             ['Launcher',profile.type],['Exit lanes',profile.muzzles.length],
-            ['Fire rate',profile.bps+' balls/s'],['Rate basis',profile.bpsSource],
+            ['Fire-rate target',profile.bps+' balls/s'],['Rate basis',profile.bpsSource,profile.bpsReference],
             ['Drive target',DRIVE_SPEED.toFixed(2)+' m/s'],
             ['Acceleration target',DRIVE_ACCELERATION.toFixed(2)+' m/s²']
         ]){
             const dt=document.createElement('dt'),dd=document.createElement('dd');
-            dt.textContent=label;dd.textContent=value;list.append(dt,dd);
+            dt.textContent=label;
+            if(reference){
+                const link=document.createElement('a');
+                link.href=reference;link.target='_blank';link.rel='noopener';
+                link.textContent=value;link.style.color='inherit';
+                dd.append(link);
+            }else dd.textContent=value;
+            list.append(dt,dd);
         }
         spec.replaceChildren(heading,list);
     }

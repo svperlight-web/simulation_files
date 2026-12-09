@@ -1,5 +1,5 @@
 export const STEP = 1 / 120;
-export const RADIUS = .075;
+export const RADIUS = .071;
 // Baseline from the FRS 2910 reference card, converted from feet to metres.
 // This calibrates the fleet's shared practice drivetrain.
 export const DRIVE_SPEED = 16.7 * .3048;
