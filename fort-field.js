@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {carpetTexture} from './environments.js?v=7';
+import {carpetTexture} from './environments.js?v=10';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
