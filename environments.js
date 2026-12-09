@@ -135,6 +135,19 @@ export function createEnvironments(scene,sun,hemi,mobile){
    trunk.material.onBeforeCompile=sh=>{sh.vertexShader='varying vec3 barkP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbarkP=position;');sh.fragmentShader='varying vec3 barkP;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat grooves=sin(atan(barkP.z,barkP.x)*31.+sin(barkP.y*19.)*2.);diffuseColor.rgb*=.78+.22*grooves*grooves;');};
   }
  }
+ // Load only bounded-size CC0 photogrammetry assets; retain existing props if unavailable.
+ async function photoAsset(id,placements,winter){
+  const target=group;
+  try{
+   const res=await fetch('https://api.polyhaven.com/files/'+id);if(!res.ok)return;
+   const data=await res.json(),formats=data.gltf?.['1k']||data.gltf?.['2k'];if(!formats)return;
+   const candidates=Object.values(formats).filter(f=>f?.url&&/\.gltf$|\.glb$/i.test(f.url));
+   const f=candidates[0];if(!f||!f.size||f.size>2500000)return;
+   const deps=Object.values(f.include||{});if(deps.reduce((n,d)=>n+(d.size||0),0)>6500000)return;
+   if(group!==target)return;
+   await populate(f.url,placements,[],winter);
+  }catch(e){console.warn('Optional photogrammetry unavailable',id);}
+ }
  function frozenStream(){
   const vertices=[],uv=[],indices=[];
   for(let i=0;i<=100;i++){
@@ -309,6 +322,8 @@ export function createEnvironments(scene,sun,hemi,mobile){
    for(const x of [-6,0,6]){const l=new T.SpotLight('#f3f7ff',180,24,.48,.65,2);l.position.set(x,10,0);l.target.position.set(x,0,0);group.add(l,l.target);}
   }else if(id==='winter'){
    groundMesh(true);ridge();frozenStream();
+   photoAsset('tree_stump_01',[[-12,8,.65,.4],[13,-8,.5,2]],true);
+   photoAsset('rock_09',[[-14,-8,1.1,.5],[15,8,.85,1.4]],true);
    scatter('nature/q-nature150-woodlog-snow',[[-12,7,.63,.65],[-13,9,.48,1.8],[12,-8,.56,2.2]],true);
    scatter('nature/q-nature150-rock-snow-6',[...grove(-15,8,10,4,.7,2.2),...grove(16,-8,9,4,.65,1.7)],true);
    scatter('nature/q-nature150-bush-snow-2',[...grove(-13,-8,25,5,.24,.7),...grove(13,9,24,4,.3,.9)],true);
@@ -371,6 +386,8 @@ export function createEnvironments(scene,sun,hemi,mobile){
    for(let i=0;i<35;i++){const a=random()*6.283;rocks.push([12.5*Math.cos(a),-.27,8.5*Math.sin(a),[.4+random(),.3+random()*.35,.4+random()],[0,random()*6,0]]);}
    batch(new T.IcosahedronGeometry(.5,1),'#a8a399',rocks);
    groundMesh(false);hut(12.2,1.4);
+   photoAsset('rock_09',[[-14,5,1.2,.5],[13,-7,.8,1.4]],false);
+   photoAsset('island_tree_03',[[-13,-6,4.2,.8],[12,7,3.8,2]],false);
    scatter('nature/q-nature150-palmtree-4',[...grove(-13,5,mobile?4:8,2.5,4.5,7),...grove(11,-8,mobile?4:8,2.3,4,6.5)]);
    scatter('nature/q-stylized-nature-rock-medium-2',[...grove(-13,-5,12,2.3,.5,1.7),...grove(11,8,10,2,.4,1.4)]);
    scatter('nature/q-stylized-nature-flower-3-group',[...grove(-11,5,18,2,.18,.36),...grove(10,-7,18,2,.18,.38)]);
