@@ -1,12 +1,12 @@
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=18';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=6';
+import {loadFortField} from './fort-field.js?v=11';
 import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=34';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=39';
 import * as T from 'three';
-import {createEnvironments,carpetTexture} from './environments.js?v=2';
+import {createEnvironments,carpetTexture} from './environments.js?v=7';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
@@ -47,7 +47,7 @@ if(!preferLite){
         renderer.shadowMap.enabled=!mobile;
         renderer.shadowMap.type=T.PCFSoftShadowMap;
         renderer.toneMapping=T.ACESFilmicToneMapping;
-        renderer.toneMappingExposure=1.06;
+        renderer.toneMappingExposure=1.0;
         renderer.setPixelRatio(Math.min(maxPixels,devicePixelRatio||1));
         const pmrem=new T.PMREMGenerator(renderer),room=new RoomEnvironment();
         scene.environment=pmrem.fromScene(room,.045).texture;
@@ -65,7 +65,7 @@ camera.position.set(-10,7,5);
 const sun=new T.DirectionalLight('#fff8e6',2.15);
 sun.position.set(-5,12,6);
 sun.castShadow=true;
-sun.shadow.mapSize.set(1536,1536);
+sun.shadow.mapSize.set(2048,2048);
 Object.assign(sun.shadow.camera,{left:-10,right:10,top:8,bottom:-8,near:1,far:30});
 sun.shadow.bias=-.0003;
 sun.shadow.normalBias=.018;
@@ -240,7 +240,7 @@ function localPoint(worldPoint){
     const p=body.translation();
     return vec(worldPoint.x-p.x,worldPoint.y-p.y,worldPoint.z-p.z).applyQuaternion(quat(body).invert());
 }
-function setMode(next,map='worlds'){
+function setMode(next,map='winter'){
     if(arena){
         if(fieldArt){scene.remove(fieldArt);fieldArt=null;}
         scene.remove(arena.group);
@@ -1443,7 +1443,8 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         if(!lite&&driveView<2){const ahead=vec(1,0,0).applyQuaternion(quat(body));ahead.y=0;camAt.addScaledVector(ahead,driveView===0?1.05:.65);}
         ground.position.set(Math.floor(p.x),0,Math.floor(p.z));
         sun.target.position.set(p.x,0,p.z);
-        sun.position.set(p.x-5,12,p.z+6);
+        const lightOffset=sun.userData.offset??[-5,12,6];
+        sun.position.set(p.x+lightOffset[0],lightOffset[1],p.z+lightOffset[2]);
         camera.lookAt(camAt);
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
