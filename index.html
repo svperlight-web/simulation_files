@@ -13,7 +13,9 @@
  <button id="reset">Reset sandbox</button>
  <button id="camera">Chase camera</button>
  <button id="pause">Pause</button>
+ <button id="perf-toggle" aria-pressed="false" aria-controls="perf-panel">Performance</button>
 </aside>
+<pre id="perf-panel" hidden style="position:fixed;top:92px;right:10px;z-index:3;max-width:calc(100vw - 20px);padding:10px 12px;margin:0;background:#07151aeb;border:1px solid #496a70;border-radius:8px;color:#c9f5e4;font:11px/1.65 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none"></pre>
 <div id="status" role="status">Loading the sandbox and robot…</div>
 <footer>
  <div><b id="fuel">0</b><small>FUEL ONBOARD</small></div>
@@ -59,5 +61,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=53"></script>
+<script type="module" src="./game.js?v=54"></script>
 </html>
