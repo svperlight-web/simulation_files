@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REBUILT Fuel Sandbox</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css?v=16">
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<main id="viewport" aria-label="3D fuel sandbox"></main>
+<header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
+<aside>
+ <button id="open-menu">Menu</button><span id="active-robot"></span>
+ <button id="reset">Reset sandbox</button>
+ <button id="camera">Driver view</button>
+ <button id="pause">Pause</button>
+</aside>
+<div id="status" role="status">Loading the sandbox and robot…</div>
+<footer>
+ <div><b id="fuel">0</b><small>FUEL ONBOARD</small></div>
+ <div><b id="mechanism">STOWED</b><small>HOPPER</small></div>
+ <div><b id="speed">0.0</b><small>M/S</small></div>
+</footer>
+<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button></div></div>
+<dialog id="main-menu" aria-labelledby="menu-title">
+ <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
+ <nav aria-label="Menu"><button data-pane="play">Practice</button><button data-pane="robots">Robot garage</button><button data-pane="settings">Settings</button></nav>
+ <section data-panel="play">
+  <div class="practice-layout">
+   <div><p id="current-robot"></p>
+   <div class="mode-grid"><button data-play="field"><strong>REBUILT practice</strong><span>Drive the competition layout</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
+   <figure class="field-preview" aria-label="Overhead REBUILT layout">
+    <div class="field-map"><div class="field-half blue"><i></i><b></b><i></i></div><div class="field-half red"><i></i><b></b><i></i></div></div>
+    <figcaption>BLUE ALLIANCE <span>REBUILT FIELD</span> RED ALLIANCE</figcaption>
+   </figure>
+  </div>
+ </section>
+ <section data-panel="robots" hidden><div class="garage-layout"><div id="garage"></div><div id="robot-spec" aria-live="polite"></div></div></section>
+ <section data-panel="settings" hidden>
+  <div class="sliders"><label>Sound volume <input id="volume" type="range" min="0" max="1" step=".05"></label><label>Stick deadzone <input id="deadzone" type="range" min=".02" max=".35" step=".01"></label></div>
+  <div id="bindings"></div><button id="defaults">Restore defaults</button>
+ </section>
+</dialog>
+<script type="module" src="./game.js?v=44.6"></script>
+</html>

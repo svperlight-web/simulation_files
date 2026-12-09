@@ -1,0 +1,3 @@
+Field geometry and staged fuel coordinates adapted from Littleton Robotics' AdvantageScopeAssets, Field3d_2026FRCFieldV2.
+https://github.com/Mechanical-Advantage/AdvantageScopeAssets/releases/download/archive-v1/Field3d_2026FRCFieldV2.zip
+Fuel meshes are rendered as instances. The static scene is simplified, merged and meshopt-compressed.

@@ -1,0 +1,203 @@
+import * as T from 'three';
+import {GLTFLoader} from './GLTFLoader.js';
+import {MeshoptDecoder} from './meshopt_decoder.module.js';
+
+// The field uses quantized vertices. Key faces on the same sub-millimeter grid
+// so duplicated CAD surfaces can share one triangle even across primitives.
+function faceKey(a,b,c){
+    if(b<a&&b<=c)[a,b,c]=[b,c,a];
+    else if(c<a&&c<b)[a,b,c]=[c,a,b];
+    return a+':'+b+':'+c;
+}
+
+// The CAD export includes trim, AprilTag plates and glazing on coincident
+// surfaces. Give the hub parts a fixed depth order for every camera angle.
+const hubDepth={
+    mat_1:2,mat_3:2,mat_6:0,mat_8:1,mat_10:7,
+    mat_11:6,mat_12:5,mat_13:6,mat_14:3,mat_15:2,mat_16:4,mat_17:3,
+    mat_18:4,mat_19:4,mat_20:4,mat_21:4,mat_22:5,mat_23:4,
+    mat_24:7,mat_25:5,mat_26:6,mat_27:4
+};
+
+export async function loadFortField(renderer){
+    const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const local=new URL('./fort-field.glb',import.meta.url);
+    const source='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
+    const url=location.hostname.endsWith('.github.io')?source:local.href;
+    const {scene}=await loader.loadAsync(url);
+    scene.name='FortFRC REBUILT field';
+    scene.updateMatrixWorld(true);
+
+    const blockers=[];
+    for(const side of [-1,1]){
+        for(const edge of [-1,1]){
+            blockers.push({
+                bounds:new T.Box3().setFromCenterAndSize(
+                    new T.Vector3(side*3.645,.68,edge*3.28),new T.Vector3(.40,.55,1.65)),
+                parts:[],alpha:1
+            });
+        }
+        for(const z of [-2.8,-.98,.89,2.76]){
+            blockers.push({
+                bounds:new T.Box3().setFromCenterAndSize(
+                    new T.Vector3(side*8.32,1.04,z),new T.Vector3(.44,2.12,1.84)),
+                parts:[],alpha:1
+            });
+        }
+    }
+    const meshes=[];
+    scene.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh);});
+    meshes.sort((a,b)=>Number(a.material.transparent)-Number(b.material.transparent));
+    const faces=new Set(),center=new T.Vector3(),vertex=new T.Vector3();
+    const panelA=new T.Vector3(),panelB=new T.Vector3(),panelC=new T.Vector3();
+    let removedFaces=0;
+    for(const mesh of meshes){
+        const mat=mesh.material;
+        if(mat.name==='mat_4'||mat.name==='mat_7'){mesh.visible=false;continue;}
+        if(mat.color.r>.98&&mat.color.g<.01&&mat.color.b<.01)mat.color.setHex(0x2867c7);
+        else if(mat.color.b>.98&&mat.color.r<.01&&mat.color.g<.01)mat.color.setHex(0xd83d4b);
+        mat.metalness=Math.min(.24,mat.metalness);
+        mat.roughness=Math.max(.50,mat.roughness);
+        if(mat.transparent)mat.depthWrite=false;
+
+        const {geometry}=mesh,index=geometry.index,positions=geometry.attributes.position;
+        if(!index)continue;
+        const vertexKeys=new Float64Array(positions.count);
+        for(let i=0;i<positions.count;i++){
+            vertex.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+            const x=Math.round(vertex.x*2500)+32768,y=Math.round(vertex.y*2500)+32768,
+                z=Math.round(vertex.z*2500)+32768;
+            vertexKeys[i]=(x*65536+y)*65536+z;
+        }
+        const lists=Array.from({length:blockers.length+1},()=>[]);
+        const hubFaces=[];
+        for(let i=0;i<index.count;i+=3){
+            const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+            center.fromBufferAttribute(positions,a)
+                .add(vertex.fromBufferAttribute(positions,b))
+                .add(vertex.fromBufferAttribute(positions,c))
+                .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+            const hubOffset=Math.abs(center.x)-3.645;
+            const insideX=Math.abs(Math.abs(hubOffset)-.591)<.00035&&Math.abs(center.z)<.60;
+            const insideZ=Math.abs(Math.abs(center.z)-.5909)<.00035&&Math.abs(hubOffset)<.60;
+            const innerGlass=mat.name==='mat_10'&&insideX||mat.name==='mat_24'&&insideZ;
+            const reverseTrim=mat.name==='mat_17'&&insideX&&center.y>.90;
+            if((innerGlass||reverseTrim)&&center.y<1.15){
+                panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
+                panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
+                panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
+                const axis=insideX?'x':'z';
+                const flat=Math.max(Math.abs(panelB[axis]-panelA[axis]),Math.abs(panelC[axis]-panelA[axis]))<.0001;
+                if(flat&&(innerGlass||panelB.sub(panelA).cross(panelC.sub(panelA)).x*hubOffset*center.x<0)){
+                    removedFaces++;
+                    continue;
+                }
+            }
+            // The CAD outer hub wall and the glazing share a plane but use
+            // different triangulations. Keep the outward face of the wall.
+            if((mat.name==='mat_6'||mat.name==='mat_24')&&
+                Math.abs(Math.abs(center.z)-.59675)<.00035&&
+                Math.abs(hubOffset)<.60&&center.y<1.15){
+                panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
+                panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
+                panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
+                if(Math.max(Math.abs(panelB.z-panelA.z),Math.abs(panelC.z-panelA.z))<.0001&&
+                    (mat.name==='mat_24'||panelB.sub(panelA).cross(panelC.sub(panelA)).z*center.z<0)){
+                    removedFaces++;
+                    continue;
+                }
+            }
+            const key=faceKey(vertexKeys[a],vertexKeys[b],vertexKeys[c]);
+            if(faces.has(key)){removedFaces++;continue;}
+            faces.add(key);
+            if(mat.side===T.DoubleSide)
+                faces.add(faceKey(vertexKeys[a],vertexKeys[c],vertexKeys[b]));
+            if(Math.abs(hubOffset)<.76&&Math.abs(center.z)<.78&&center.y>.025&&center.y<2.25){
+                hubFaces.push(a,b,c);
+                continue;
+            }
+            const zone=blockers.findIndex(region=>region.bounds.containsPoint(center));
+            lists[zone+1].push(a,b,c);
+        }
+        if(hubFaces.length){
+            const hubGeometry=new T.BufferGeometry();
+            for(const [name,attribute] of Object.entries(geometry.attributes))hubGeometry.setAttribute(name,attribute);
+            hubGeometry.setIndex(hubFaces);
+            const finish=mat.clone();
+            finish.flatShading=true;
+            finish.polygonOffset=true;
+            finish.polygonOffsetFactor=0;
+            finish.polygonOffsetUnits=-(hubDepth[mat.name]??0)*38;
+            const hubSurface=new T.Mesh(hubGeometry,finish);
+            hubSurface.name='Hub surface';
+            mesh.add(hubSurface);
+        }
+        for(let i=1;i<lists.length;i++){
+            if(!lists[i].length)continue;
+            const pieceGeometry=new T.BufferGeometry();
+            for(const [name,attribute] of Object.entries(geometry.attributes))pieceGeometry.setAttribute(name,attribute);
+            pieceGeometry.setIndex(lists[i]);
+            const piece=new T.Mesh(pieceGeometry,mat.clone());
+            piece.receiveShadow=true;
+            mesh.add(piece);
+            blockers[i-1].parts.push({material:piece.material,opacity:mat.opacity,
+                transparent:mat.transparent,depthWrite:mat.depthWrite});
+        }
+        geometry.setIndex(lists[0]);
+    }
+    scene.userData.removedFaces=removedFaces;
+
+    const tiles=document.createElement('canvas');
+    tiles.width=tiles.height=128;
+    const ctx=tiles.getContext('2d');
+    ctx.fillStyle='#333d4e';
+    ctx.fillRect(0,0,128,128);
+    ctx.fillStyle='#3d4757';
+    ctx.fillRect(0,0,64,64);
+    ctx.fillRect(64,64,64,64);
+    let seed=231;
+    for(let i=0;i<5600;i++){
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+        ctx.fillStyle=i%2?'#c3d0db18':'#10182828';
+        ctx.fillRect(seed%128,seed>>>15&127,1,1);
+    }
+    const map=new T.CanvasTexture(tiles);
+    map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.repeat.set(10,5);
+    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({map,roughness:.97}));
+    floor.name='Checkered carpet';
+    floor.rotation.x=-Math.PI/2;
+    // The floor collider stays at zero. A 2 mm render separation leaves the
+    // thin field tape and foot plates over the carpet without depth ties.
+    floor.position.y=-.002;
+    floor.receiveShadow=true;
+    scene.add(floor);
+
+    const ray=new T.Ray(),hit=new T.Vector3();
+    scene.userData.fadeOccluders=(eye,target,dt)=>{
+        ray.origin.copy(eye);
+        ray.direction.copy(target).sub(eye).normalize();
+        const length=eye.distanceTo(target);
+        let faded=0;
+        for(const blocker of blockers){
+            const blocked=ray.intersectBox(blocker.bounds,hit)&&eye.distanceTo(hit)<length-.08;
+            if(blocked)faded++;
+            const goal=blocked?.18:1;
+            blocker.alpha+=(goal-blocker.alpha)*Math.min(1,dt*13);
+            if(Math.abs(goal-blocker.alpha)<.012)blocker.alpha=goal;
+            for(const part of blocker.parts){
+                const transparent=blocker.alpha<.99||part.transparent;
+                if(transparent!==part.material.transparent){
+                    part.material.transparent=transparent;
+                    part.material.needsUpdate=true;
+                }
+                part.material.opacity=part.opacity*blocker.alpha;
+                part.material.depthWrite=blocker.alpha>=.99&&part.depthWrite;
+            }
+        }
+        return faded;
+    };
+    return scene;
+}

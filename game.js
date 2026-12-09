@@ -1,0 +1,1181 @@
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=11';
+import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
+import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
+import {loadFortField} from './fort-field.js?v=4';
+import {fuelChannel,shooterProfile} from './shooters.js?v=15';
+import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=30';
+import * as T from 'three';
+import R from './rapier.js';
+import {RoomEnvironment} from './RoomEnvironment.js';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=23';
+import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
+
+const $=id=>document.getElementById(id);
+const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const status=$('status');
+const hud=Object.fromEntries(['fuel','mechanism','speed'].map(k=>[k,$(k)]));
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=.98;
+renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
+$('viewport').append(renderer.domElement);
+const scene=new T.Scene();
+scene.background=new T.Color('#253447');
+scene.fog=new T.FogExp2('#253447',.035);
+const pmrem=new T.PMREMGenerator(renderer);
+const room=new RoomEnvironment();
+scene.environment=pmrem.fromScene(room,.045).texture;
+scene.environmentIntensity=.88;
+room.dispose();pmrem.dispose();
+const camera=new T.PerspectiveCamera(42,1,.19,75);
+camera.position.set(-10,7,5);
+const sun=new T.DirectionalLight('#fff8e6',2.15);
+sun.position.set(-5,12,6);
+sun.castShadow=true;
+sun.shadow.mapSize.set(1536,1536);
+Object.assign(sun.shadow.camera,{left:-10,right:10,top:8,bottom:-8,near:1,far:30});
+sun.shadow.bias=-.0003;
+sun.shadow.normalBias=.018;
+scene.add(sun,new T.HemisphereLight('#dceafa','#53657c',.86));
+function resize(){
+    renderer.setSize(innerWidth,innerHeight);
+    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+
+await R.init();
+const world=new R.World({x:0,y:-9.81,z:0});
+world.timestep=STEP;
+world.integrationParameters.maxCcdSubsteps=3;
+const materials={};
+function finish(key,color,metalness=0,roughness=.55) {
+    return materials[key]??=new T.MeshStandardMaterial({color,metalness,roughness});
+}
+const fieldMat=finish('carpet','#667483',0,.95);
+const carpet=document.createElement('canvas');carpet.width=carpet.height=128;
+const ctx=carpet.getContext('2d'), pattern=ctx.createImageData(128,128);
+let grain=42;
+for(let i=0;i<pattern.data.length;i+=4){
+    grain=(Math.imul(grain,1664525)+1013904223)>>>0;
+    const g=180+(grain>>>27)*2;
+    pattern.data.set([g,g,g,255],i);
+}
+ctx.putImageData(pattern,0,0);
+fieldMat.map=new T.CanvasTexture(carpet);
+fieldMat.map.colorSpace=T.SRGBColorSpace;
+fieldMat.map.wrapS=fieldMat.map.wrapT=T.RepeatWrapping;
+fieldMat.map.repeat.set(750,750);
+fieldMat.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+
+// Render a camera-following patch and use an unbounded physical ground surface.
+const ground=new T.Mesh(new T.PlaneGeometry(150,150),fieldMat);
+ground.rotation.x=-Math.PI/2;
+ground.receiveShadow=true;
+scene.add(ground,sun.target);
+world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
+    .setFriction(.76).setRestitution(.25));
+let hubLane=0;
+let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
+function showFortField(currentArena){
+    fieldLoad??=loadFortField(renderer)
+        .catch(error=>{fieldLoad=null;throw error;});
+    fieldLoad.then(model=>{
+        if(arena!==currentArena)return;
+        fieldArt=model;
+        fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
+        currentArena.group.visible=false;
+        scene.add(fieldArt);
+    }).catch(error=>console.warn('Using the practice field while the FortFRC field is unavailable',error));
+}
+// Guided fuel is carried in robot coordinates. Loose fuel uses Rapier.
+const FUEL=0x0002ffff;
+const EXIT_FUEL=0x0002fff3;
+const CHASSIS=0x0008ffff;
+const MECHANISM=0x00040002;
+const ballMat=finish('fuel','#dfa123',0,.93);
+const foam=document.createElement('canvas');
+foam.width=foam.height=64;
+const foamCtx=foam.getContext('2d'),foamGrain=foamCtx.createImageData(64,64);
+let foamSeed=83;
+for(let i=0;i<foamGrain.data.length;i+=4){
+    foamSeed=(Math.imul(foamSeed,1664525)+1013904223)>>>0;
+    const tone=219+(foamSeed>>>28);
+    foamGrain.data.set([tone,tone,tone,255],i);
+}
+foamCtx.putImageData(foamGrain,0,0);
+ballMat.map=new T.CanvasTexture(foam);
+ballMat.map.colorSpace=T.SRGBColorSpace;
+const sandboxCount=152;
+const fuelMesh=new T.InstancedMesh(new T.SphereGeometry(RADIUS,14,10),ballMat,FIELD_FUEL_COUNT);
+fuelMesh.count=0;
+fuelMesh.castShadow=false;
+fuelMesh.receiveShadow=true;
+fuelMesh.frustumCulled=false;
+fuelMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+scene.add(fuelMesh);
+const inst=new T.Object3D();
+const balls=[];
+const grid=new FuelGrid();
+let activeModel=null,body=null,robot=null,run=0,loading=true,paused=false,driveView=0;
+let hopper=false,deploy=0,extend=0,spin=0,lastFire=0,nextRelease=0,shots=0,elapsed=0,initialClock=0;
+let captured=[],stored=[],arrows=[],aim=0,nextLane=0;
+const up=vec(0,1,0);
+let clocks={}, intakeSide=0, secondaryDeploy=0, previousInputs={};
+const closed=()=>{hopper=false;stowOverride=true;};
+let stowOverride=false;
+const wheels=[0,0,0,0];
+const buttons=new Set();
+addEventListener('pointerdown',activateSound);
+addEventListener('keydown',e=>{
+    if(menuOpen()||e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
+    if(Object.values(settings.bindings).some(binding=>binding.key===e.code))e.preventDefault();
+    if(e.code==='Escape'&&!e.repeat)togglePause();
+    buttons.add(e.code);
+});
+addEventListener('keyup',e=>buttons.delete(e.code));
+addEventListener('blur',()=>buttons.clear());
+$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=['Driver view','Mechanism view','Chase view'][driveView];};
+$('pause').onclick=togglePause;
+function togglePause(){
+    paused=!paused;buttons.clear();
+    $('pause').textContent=paused?'Resume':'Pause';
+    status.textContent=paused?'Paused':(loading?'Loading robot…':'');
+}
+const touches=new Map();
+for(const key of document.querySelectorAll('[data-touch]')){
+    key.onpointerdown=e=>{
+        e.preventDefault();key.setPointerCapture(e.pointerId);
+        touches.set(e.pointerId,key.dataset.touch);
+    };
+    key.onlostpointercapture=key.onpointercancel=key.onpointerup=e=>touches.delete(e.pointerId);
+}
+function releaseControls(){buttons.clear();touches.clear();}
+addEventListener('blur',releaseControls);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
+$('main-menu').addEventListener('close',releaseControls);
+const cameraOffsets=[vec(-2.85,3.73,4.75),vec(-1.65,2.35,2.15),vec(-1.10,1.05,1.37)];
+function control(){
+    const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');
+    const b=settings.bindings;
+    const held=id=>Number(buttons.has(b[id].key)||[...touches.values()].includes(id));
+    const down=id=>!!(held(id)||(pad?.buttons[b[id].pad]?.value||0)>.18);
+    for(const [id,action] of [['hopper',()=>{hopper=true;stowOverride=false;}],['close',closed],
+        ['intakeMode',()=>{if(activeModel?.row.id==='5000')intakeSide=(intakeSide+1)%3;}]]){
+        const pressed=down(id);
+        if(pressed&&!previousInputs[id]&&!paused&&!loading&&!menuOpen())action();
+        previousInputs[id]=pressed;
+    }
+    const intake=down('intake');
+    if(!intake)stowOverride=false;
+    const [right,downward]=stick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone);
+    const offset=cameraOffsets[driveView];
+    const forward=vec(-offset.x,0,-offset.z).normalize();
+    const screenRight=vec(-forward.z,0,forward.x);
+    const move=forward.multiplyScalar(held('forward')-held('back')-downward)
+        .addScaledVector(screenRight,held('right')-held('left')+right);
+    if(move.lengthSq()>1)move.normalize();
+    const turn=stick(pad?.axes[2]??0,0,settings.deadzone)[0];
+    return {x:move.x,z:move.z,turn:clamp(turn+held('turnRight')-held('turnLeft'),-1,1),
+        intake:intake&&!stowOverride,shoot:down('shoot'),pass:down('pass')};
+}
+function spawnBalls(){
+    for(const b of balls)if(b.body)world.removeRigidBody(b.body);
+    balls.length=0;hubLane=0;
+    const staging=mode==='field'?fieldFuel():null;
+    fuelMesh.count=staging?.length??sandboxCount;
+    for(let i=0;i<fuelMesh.count;i++){
+        let x,z;
+        if(staging){({x,z}=staging[i]);}
+        else if(i<104){x=(i%8-3.5)*.175;z=(Math.floor(i/8)-6)*.175;}
+        else {let j=i-104; x=(j<24?-1:1)*(5.0+(j%6)*.183);z=(Math.floor((j%24)/6)-1.5)*.20+.17;}
+        const seed=staging?.[i];
+        if(seed?.staged){
+            // Chute inventory shows in its physical location until an outpost
+            // release is implemented. It is outside the playable boundary.
+            balls.push({staged:seed,state:'outpost'});
+            continue;
+        }
+        const b=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,seed?.y??RADIUS+.005,z)
+            .setCcdEnabled(true).setLinearDamping(.19).setAngularDamping(.24));
+        const collider=world.createCollider(R.ColliderDesc.ball(RADIUS).setCollisionGroups(FUEL).setMass(.215).setFriction(.53).setRestitution(.43),b);
+        balls.push({body:b,collider,state:'floor'});
+    }
+}
+function quat(body){
+    const q=body.rotation();return new T.Quaternion(q.x,q.y,q.z,q.w);
+}
+function globalPoint(local){
+    const p=body.translation();
+    return local.clone().applyQuaternion(quat(body)).add(vec(p.x,p.y,p.z));
+}
+function localPoint(worldPoint){
+    const p=body.translation();
+    return vec(worldPoint.x-p.x,worldPoint.y-p.y,worldPoint.z-p.z).applyQuaternion(quat(body).invert());
+}
+function setMode(next){
+    if(arena){
+        if(fieldArt){scene.remove(fieldArt);fieldArt=null;}
+        scene.remove(arena.group);
+        for(const collider of arena.colliders)world.removeCollider(collider,false);
+        arena.group.traverse(node=>node.geometry?.dispose());
+        for(const material of new Set(arena.group.children.map(node=>node.material)))if(material!==fieldMat)material.dispose();
+        arena=null;
+    }
+    mode=next;ground.visible=mode==='sandbox';
+    const backdrop=mode==='field'?'#111722':'#253447';
+    scene.background.set(backdrop);scene.fog.color.set(backdrop);
+    if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showFortField(arena);}
+    if(activeModel)setup(activeModel.row);
+    $('status').textContent=loading?'Loading robot…':'';
+}
+function setup(row){
+    activeModel?.hopperWorld.free();
+    if(body)world.removeRigidBody(body);
+    const [lo,hi]=row.bounds;
+    // Use the chassis footprint. Deployed intake overhang is represented by the intake gate.
+    const halfX=clamp((hi[0]-lo[0])*.44,.28,.48),halfZ=clamp((hi[1]-lo[1])*.46,.28,.46);
+    body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(-5.38,.02,1.40)
+        .setCcdEnabled(true).setLinearDamping(.12).setAngularDamping(1.5)
+        .enabledRotations(mode==='field',true,mode==='field'));
+    world.createCollider(R.ColliderDesc.cuboid(halfX,.05,halfZ).setTranslation(0,.105,0)
+        .setCollisionGroups(CHASSIS).setMass(48).setFriction(.13).setRestitution(.03),body);
+    for(const x of [-1,1])for(const z of [-1,1]){
+        world.createCollider(R.ColliderDesc.ball(.055).setTranslation(x*halfX*.82,.055,z*halfZ*.82)
+            .setCollisionGroups(CHASSIS).setMass(.35).setFriction(.12),body);
+    }
+    const shooter=shooterProfile(row.id);
+    const channels=shooter.muzzles.map((muzzle,lane)=>{
+        const points=fuelChannel(row.id,muzzle).map(p=>vec(...p));
+        return {points,pivot:shooter.type.includes('turret')?
+            (robot.row.id===row.id?robot.turretPivots[lane]:null)??points[2]:null,forward:vec(...shooter.forward),yaw:0};
+    });
+    const laneOrder=channels.length===3&&channels.every(channel=>!channel.pivot)?[0,2,1]:
+        channels.map((_,i)=>i);
+    activeModel={row,halfX,halfZ,shooter,channels,laneOrder};
+    const height=clamp(hi[2],.37,.89);
+    activeModel.clearance=height;
+    if(mode==='field'){
+        // Separate field-only envelope keeps the shell solid while leaving
+        // the existing fuel guides and roller contacts independent.
+        const shellBase=.15;
+        world.createCollider(R.ColliderDesc.cuboid(
+            row.id==='9072'?(hi[0]-lo[0])/2:halfX*.92,
+            (height-shellBase)/2,
+            row.id==='9072'?(hi[1]-lo[1])/2:halfZ*.92)
+            .setTranslation(row.id==='9072'?(hi[0]+lo[0])/2:0,(height+shellBase)/2,
+                row.id==='9072'?-(hi[1]+lo[1])/2:0).setDensity(0)
+            .setCollisionGroups(0x00800040).setFriction(.12).setRestitution(0),body);
+    }
+    activeModel.route=intakePath(row.id).map(point=>vec(...point));
+    if(row.id==='5000')activeModel.rearRoute=activeModel.route.map(point=>vec(point.x,point.y,-point.z));
+    activeModel.bin=hopperBounds(row.id);
+    activeModel.stowedBin=hopperBounds(row.id);
+    const {min,max,travel}=activeModel.bin;
+    activeModel.hopperWorld=createHopperWorld(R,activeModel.bin,STEP);
+    activeModel.hopperTravel=travel;
+    activeModel.stowedWall=max[0];
+    activeModel.intakeSamples={};
+    activeModel.intakeBlocked=new Map();
+    if(verify)activeModel.testFuel=packingCells(row.id).map(point=>vec(...point));
+
+    activeModel.hopperVelocity=vec();
+    activeModel.hopperYaw=0;
+    const fuelWall=(x,y,z,hx,hy,hz,groups=MECHANISM)=>world.createCollider(R.ColliderDesc.cuboid(hx,hy,hz)
+        .setTranslation(x,y,z).setCollisionGroups(groups).setDensity(0).setFriction(.42)
+        .setRestitution(.06),body);
+    const [x0,y0,z0]=min,[x1,y1,z1]=max;
+    const x=(x0+x1)/2,y=(y0+y1)/2,z=(z0+z1)/2;
+    const hx=(x1-x0)/2,hy=(y1-y0)/2,hz=(z1-z0)/2;
+    activeModel.hopperWalls=[];
+    for(const side of [-1,1]){
+        for(const [dx,dy,dz,wx,wy,wz] of [
+            [x,y+side*(hy+.012),z,hx,.012,hz],
+            [x,y,z+side*(hz+.012),hx,hy,.012],
+            [x+side*(hx+.012),y,z,.012,hy,hz]
+        ]){
+            const collider=fuelWall(dx,dy,dz,wx,wy,wz);
+            if(travel&&(wx===hx||side>0))
+                activeModel.hopperWalls.push({collider,x:dx,y:dy,z:dz,hx:wx,hy:wy,hz:wz,stretch:wx===hx});
+        }
+    }
+    activeModel.colliderTravel=0;
+    const bumperX=row.id==='581'?.41:halfX+.026;
+    const bumperZ=row.id==='581'?.42:halfZ+.025;
+    const bumperGroup=0x00080062;
+    for(const sign of [-1,1]){
+        fuelWall(0,.102,sign*bumperZ,bumperX,.036,.020,bumperGroup);
+        fuelWall(sign*bumperX,.102,0,.020,.036,bumperZ,bumperGroup);
+    }
+    hopper=false;deploy=0;secondaryDeploy=0;intakeSide=0;stowOverride=false;extend=0;spin=0;aim=0;lastFire=0;nextRelease=0;shots=0;elapsed=0;
+    wheels.fill(0);clocks={};captured=[];stored=[];arrows=[];nextLane=0;run=0;
+    spawnBalls();
+    if(verify){testExits.length=0;lastLaunch=null;peakParallel=0;}
+    buttons.clear();
+    paused=false;
+    $('pause').textContent='Pause';
+}
+const response=(n,x,s,dt)=>n+(x-n)*Math.exp(-s*dt);
+function drive(cmd,dt) {
+    const q=quat(body),forward=vec(1,0,0).applyQuaternion(q);
+    const heading=Math.atan2(forward.z,forward.x);
+    const velocity=body.linvel(),omega=body.angvel();
+    let requested=-cmd.turn*6.4;
+    if(mode==='field'&&cmd.shoot&&!activeModel.channels[0].pivot){
+        const channel=activeModel.channels[0];
+        const muzzle=globalPoint(shooterRoute(channel,robot.hoodRotation(spin)).at(-1));
+        const outlet=channel.forward.clone().applyQuaternion(q);
+        const desired=hubShotTarget(body.translation(),channel,outlet).sub(muzzle);
+        const error=wrap(Math.atan2(desired.z,desired.x)-Math.atan2(outlet.z,outlet.x));
+        requested=clamp(-error*15-omega.y*.48,-5,5);
+    }
+    body.resetForces(false);body.resetTorques(false);
+    const modules=wheels.map((_,i)=>{
+        const r=vec((i&1?1:-1)*activeModel.halfX*.80,0,(i&2?1:-1)*activeModel.halfZ*.81).applyQuaternion(q);
+        return {r,wish:[cmd.x*DRIVE_SPEED+requested*r.z,cmd.z*DRIVE_SPEED-requested*r.x]};
+    });
+    const scale=DRIVE_SPEED/Math.max(DRIVE_SPEED,...modules.map(({wish})=>Math.hypot(...wish)));
+    const p=body.translation();
+    for(const [i,{r,wish}] of modules.entries()){
+        wish[0]*=scale;wish[1]*=scale;
+        const v=[velocity.x+omega.y*r.z,velocity.z-omega.y*r.x];
+        const force=wheelForce(v,wish,wheels[i]+heading,dt);
+        wheels[i]=wrap(force.angle-heading);
+        if(Math.abs(force.x)+Math.abs(force.z)<=.01)continue;
+        // Probe below the actual wheel location. Fuel can't support a module.
+        const wheel=globalPoint(vec((i&1?1:-1)*activeModel.halfX*.82,.055,
+            (i&2?1:-1)*activeModel.halfZ*.82));
+        const ray=new R.Ray(wheel.clone().add(vec(0,.05,0)),vec(0,-1,0));
+        const contact=world.castRayAndGetNormal(ray,.137,true,undefined,0x0008ffdd,undefined,body);
+        if(!contact||contact.normal.y<.55)continue;
+        const normal=vec(contact.normal.x,contact.normal.y,contact.normal.z);
+        const tangent=vec(force.x,0,force.z).projectOnPlane(normal);
+        body.addForceAtPoint(tangent,{x:wheel.x,y:wheel.y,z:wheel.z},true);
+    }
+}
+function carryFuel(ball,state,local){
+    ball.state=state;
+    ball.local=local.clone();
+    ball.collider.setCollisionGroups(0);
+    ball.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
+}
+function storeFuel(ball,point,velocity=vec(),angular=vec()){
+    carryFuel(ball,'stored',point);
+    ball.accepted=true;
+    activeModel.hopperWorld.add(ball,velocity,angular);
+    stored.push(ball);
+}
+function moveThrough(guide,points,dt,speed){
+    let budget=dt*speed;
+    while(guide.index<points.length){
+        const p=guide.ball.local,target=points[guide.index],distance=p.distanceTo(target);
+        if(distance>budget){
+            p.lerp(target,budget/distance);
+            return false;
+        }
+        p.copy(target);
+        budget-=distance;
+        guide.index++;
+    }
+    return true;
+}
+const clearanceSquared=FUEL_DIAMETER**2;
+const zero=vec();
+function clearsBall(from,to,point,ignoreInitialContact=false){
+    const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+    const x=point.x-from.x,y=point.y-from.y,z=point.z-from.z;
+    const length=dx*dx+dy*dy+dz*dz;
+    const fraction=length?clamp((x*dx+y*dy+z*dz)/length,0,1):0;
+    if(ignoreInitialContact&&fraction===0)return true;
+    return (x-dx*fraction)**2+(y-dy*fraction)**2+(z-dz*fraction)**2>=clearanceSquared;
+}
+function hasClearance(from,to,ignore){
+    return stored.every(ball=>ball===ignore||clearsBall(from,to,ball.local,Boolean(ignore)))&&
+        arrows.every(guide=>guide.ball===ignore||clearsBall(from,to,guide.ball.local));
+}
+function currentIntakes(){
+    const forward=activeModel.route;
+    if(activeModel.row.id!=='5000')return deploy>.61?[forward]:[];
+    const routes=[];
+    if(deploy>.61)routes.push(forward);
+    if(secondaryDeploy>.61)routes.push(activeModel.rearRoute);
+    return routes;
+}
+function reserveIntake(axis,sign,transfer,ignore){
+    const across=axis==='x'?'z':'x';
+    const i=axis==='x'?0:2,j=axis==='x'?2:0;
+    const {min,max}=activeModel.bin;
+    const edge=sign>0?max[i]:min[i];
+    const inset=RADIUS+.007;
+    const lower=min[j]+inset,upper=max[j]-inset;
+    const near=clamp(transfer[across],lower,upper);
+    const entry=vec(),point=vec();
+    const reservations=captured.filter(pickup=>pickup!==ignore);
+    const free=(a,b)=>hasClearance(a,b)&&reservations.every(pickup=>
+        clearsBall(a,b,pickup.ball.local)&&clearsBall(a,b,pickup.points.at(-1)));
+    const fineClearance=activeModel.bin.cad?.fineIntake&&stored.length>=8;
+    const slices=Math.max(1,Math.ceil((upper-lower)/(fineClearance?.036:.053)));
+    const search=activeModel.intakeSamples[axis+slices]??=Array.from({length:slices+1},(_,k)=>
+        lower+(upper-lower)*k/slices);
+    const lanes=[near,...search];
+    const top=max[1]-inset+(activeModel.bin.flex??0),bottom=min[1]+inset;
+    const preferred=activeModel.row.id==='9072'?top:clamp(transfer.y+.034,bottom,top);
+    const levels=Math.max(1,Math.ceil((top-bottom)/(fineClearance?.027:.04)));
+    const heights=[preferred,...Array.from({length:levels+1},(_,k)=>bottom+(top-bottom)*k/levels)]
+        .sort((a,b)=>Math.abs(a-preferred)-Math.abs(b-preferred));
+    const inner=sign>0?min[i]+inset:max[i]-inset;
+    const entryAxis=(transfer[axis]-edge)*sign<0?
+        clamp(transfer[axis],min[i]+inset,max[i]-inset):edge;
+    const reach=(entryAxis-inner)*sign;
+    const rows=Math.max(1,Math.ceil(reach/(fineClearance?.036:.048)));
+    const orderedLanes=[...new Set(lanes)].sort((a,b)=>Math.abs(a-near)-Math.abs(b-near));
+    // When the bed is occupied, look for a pocket above the nearby pile
+    // while the intake can still carry the ball over its lip.
+    const nearby=stored.filter(({local})=>Math.abs(local[across]-near)<FUEL_DIAMETER&&
+        Math.abs(local[axis]-entryAxis)<FUEL_DIAMETER*1.6);
+    if(nearby.length&&activeModel.row.id!=='6328'){
+        const pile=Math.max(...nearby.map(({local})=>local.y));
+        // A shallow gap between the pile and net can fall between the
+        // regular search heights. Check the actual support height too.
+        const supportHeights=activeModel.bin.cad?.fineIntake?[.62,.72,.82,.93]:[.82];
+        for(const factor of supportHeights)heights.unshift(clamp(pile+FUEL_DIAMETER*factor,bottom,top));
+        heights.sort((a,b)=>Math.abs(a-pile-FUEL_DIAMETER*.85)-Math.abs(b-pile-FUEL_DIAMETER*.85));
+    }
+    const measuredUpperPath=nearby.length>0&&Boolean(activeModel.bin.cad);
+    const straightTransfer=activeModel.row.id==='6328'||activeModel.row.id==='1706';
+    const landingOffsets=nearby.length&&!straightTransfer?
+        (measuredUpperPath?[0,-.048,.055,-.092]:[0,-.024,.024]):[0];
+    const laneCount=orderedLanes.length,offsetCount=landingOffsets.length;
+    const pocketClearance=new Uint8Array((rows+1)*laneCount*offsetCount);
+    for(const y of new Set(heights)){
+        pocketClearance.fill(0);
+        entry.y=y;
+        entry[axis]=entryAxis;
+        for(const [lane,side] of orderedLanes.entries()){
+            entry[across]=side;
+            let rise=null;
+            if(!free(transfer,entry)){
+                if(!measuredUpperPath||y<=transfer.y+.045)continue;
+                rise=transfer.clone();
+                rise.y=y;
+                if(!free(transfer,rise)||!free(rise,entry))continue;
+            }
+            // Search the reachable interior, including pockets across the
+            // opening from a blocked lane or against the far wall.
+            for(let row=rows;row>=0;row--){
+                point[axis]=clamp(entryAxis-sign*reach*row/rows,min[i]+inset,max[i]-inset);
+                for(let attempt=-1;attempt<laneCount;attempt++){
+                    if(attempt===lane)continue;
+                    const j=attempt<0?lane:attempt;
+                    point[across]=orderedLanes[j];
+                    const [lo,hi]=hopperHeights(activeModel.bin,point.x,inset,point.z);
+                    for(const [k,offset] of landingOffsets.entries()){
+                        point.y=y+offset;
+                        const key=(row*laneCount+j)*offsetCount+k;
+                        if(!pocketClearance[key]){
+                            const elevated=nearby.length>0&&point.y>lo+FUEL_DIAMETER*.62;
+                            const supported=!elevated||stored.some(({local})=>local.y<point.y-RADIUS&&
+                                local.distanceToSquared(point)<(FUEL_DIAMETER+.044)**2);
+                            const fits=point.y>=lo&&point.y<=hi&&supported&&free(point,point);
+                            pocketClearance[key]=fits?1:2;
+                        }
+                        if(pocketClearance[key]===1&&free(entry,point))
+                            return {point:point.clone(),entrance:entry.clone(),rise};
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+function insideHopper(point){
+    const {min,max}=activeModel.bin;
+    const clearance=RADIUS+.005;
+    const [lo,hi]=hopperHeights(activeModel.bin,point.x,clearance,point.z);
+    return point.y>=lo&&point.y<=hi&&point.x>=min[0]+clearance&&point.x<=max[0]-clearance&&
+        point.z>=min[2]+clearance&&point.z<=max[2]-clearance;
+}
+function releaseIntoHopper(pickup,velocity){
+    const {ball,axis,sign}=pickup;
+    const speed=velocity.clone();
+    // The receiving rollers slow the handoff, but retain its lateral motion.
+    speed.multiplyScalar(.36).clampLength(0,1.3);
+    speed[axis]=clamp(-sign*speed[axis],.43,1.05)*-sign;
+    const bin=activeModel.bin;
+    const [floor,roof]=hopperHeights(bin,ball.local.x,RADIUS,ball.local.z);
+    const incomingClimb=velocity.y*.4;
+    const treadLift=stored.some(({local})=>local.y<ball.local.y+RADIUS&&
+        local.distanceToSquared(ball.local)<(FUEL_DIAMETER+.045)**2)?.52:0;
+    const headroom=Math.max(0,roof-ball.local.y);
+    const rise=Math.min(1.36,Math.sqrt(19.62*headroom));
+    speed.y=clamp(incomingClimb+(ball.local.y<floor+RADIUS*.8?treadLift:0),-.56,rise);
+    // The roller surface can kick fuel slightly to either side depending on
+    // where it meets the tread. Model that once at contact, then let it roll.
+    const across=axis==='x'?'z':'x';
+    const tread=elapsed*43+pickup.mouth[across]*37;
+    speed[across]+=clamp((pickup.points.at(-1)[across]-ball.local[across])*2,-.42,.42);
+    speed[across]+=Math.sin(tread)*.34;
+    const spin=up.clone().cross(speed).multiplyScalar(1/RADIUS);
+    storeFuel(ball,ball.local,speed,spin);
+}
+function moveHopperWalls(){
+    const {bin,row,hopperTravel,stowedWall}=activeModel;
+    bin.netPose=hopperNetPose(row.id,Math.max(deploy,extend));
+    bin.extension=bin.netPose.extension;
+    const extension=hopperTravel*bin.extension;
+    bin.max[0]=stowedWall+extension;
+    if(Math.abs(extension-activeModel.colliderTravel)<.001)return;
+    for(const {collider,x,y,z,hx,hy,hz,stretch} of activeModel.hopperWalls){
+        collider.setTranslationWrtParent({x:x+extension*(stretch?.5:1),y,z});
+        if(stretch)collider.setHalfExtents({x:hx+extension*.5,y:hy,z:hz});
+    }
+    activeModel.colliderTravel=extension;
+}
+function advanceIntake(pickup,dt){
+    const {axis,sign,ball,points}=pickup;
+    if(pickup.returning){
+        if(!moveThrough(pickup,pickup.returning,dt,3.4))return false;
+        ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
+        ball.body.setTranslation(globalPoint(ball.local),true);
+        const outward=vec();
+        outward[axis]=sign*.48;
+        ball.body.setLinvel(outward.applyQuaternion(quat(body)).add(body.linvel()),true);
+        ball.collider.setCollisionGroups(FUEL);
+        ball.local=null;
+        ball.state='floor';
+        ball.retryIntakeAt=elapsed+.40;
+        return true;
+    }
+    if(pickup.index<2){
+        moveThrough(pickup,points.slice(0,2),dt,5.0);
+        return false;
+    }
+    const target=points[pickup.index],current=ball.local;
+    const probe=current.clone().lerp(target,Math.min(1,dt*3.85/Math.max(1e-6,target.distanceTo(current))));
+    function passable(from,to){
+        return hasClearance(from,to)&&captured.every(other=>other===pickup||clearsBall(from,to,other.ball.local));
+    }
+    if(!passable(current,probe)){
+        if(insideHopper(current)&&passable(current,current)){
+            releaseIntoHopper(pickup,pickup.handoffVelocity);
+            return true;
+        }
+        pickup.blocked=(pickup.blocked??0)+dt;
+        if(pickup.blocked>.075&&run%5===0){
+            const opening=reserveIntake(axis,sign,current,pickup);
+            if(opening){
+                pickup.index=2;
+                points.splice(2,points.length-2,...(opening.rise?[opening.rise]:[]),opening.entrance,opening.point);
+                pickup.blocked=0;
+            }
+        }
+        if(pickup.blocked>.28){
+            pickup.returning=[points[1],points[0],pickup.mouth];
+            pickup.index=0;
+        }
+        return false;
+    }
+    pickup.blocked=0;
+    const finished=probe.distanceToSquared(target)<1e-9;
+    pickup.handoffVelocity.copy(probe).sub(current).multiplyScalar(1/dt);
+    current.copy(probe);
+    if(finished)pickup.index++;
+    // Keep roller contact while climbing into an upper pocket. Once past
+    // the lip and climb, the ball settles under the hopper's rigid bodies.
+    const pocket=points.at(-1);
+    const [floor]=hopperHeights(activeModel.bin,pocket.x,RADIUS,pocket.z);
+    const upperPocket=activeModel.row.id!=='6328'&&pocket.y>floor+RADIUS;
+    // The intake carries fuel clear of the supporting layer before releasing
+    // it. The pocket comes from the current ball positions, so its location
+    // changes as the pile rolls and settles.
+    const lifting=upperPocket&&current.distanceToSquared(pocket)>(RADIUS*.36)**2;
+    if(pickup.index<points.length&&(!insideHopper(current)||lifting))return false;
+    releaseIntoHopper(pickup,pickup.handoffVelocity);
+    return true;
+}
+function intakeFuel(routes){
+    if(!routes.length||captured.length>=3)return;
+    const rotation=quat(body),inverse=rotation.clone().invert(),center=body.translation();
+    const chassisVelocity=body.linvel();
+    const approach=vec(chassisVelocity.x,chassisVelocity.y,chassisVelocity.z).applyQuaternion(inverse);
+    grid.cells.clear();
+    for(const ball of balls)
+        if(ball.state==='floor'||ball.state==='flying'&&!(ball.clearance>0))grid.add(ball,ball.body.translation());
+    for(const [mouth,roller,transfer] of routes){
+        const axis=Math.abs(mouth.x)>=Math.abs(mouth.z)?'x':'z';
+        const across=axis==='x'?'z':'x';
+        const sign=Math.sign(mouth[axis])||1;
+        const span=axis==='x'?activeModel.halfZ:activeModel.halfX;
+        const gate=mouth.clone().applyQuaternion(rotation).add(center);
+        const candidates=[];
+        for(const ball of grid.near(gate.x,gate.z)){
+            if(ball.state==='intake'||elapsed<(ball.retryIntakeAt??0))continue;
+            const p=ball.body.translation();
+            const entry=vec(p.x-center.x,p.y-center.y,p.z-center.z).applyQuaternion(inverse);
+            const ahead=(entry[axis]-mouth[axis])*sign;
+            const lateral=entry[across]-mouth[across];
+            if(ahead<-.10||ahead>RADIUS+.025+clamp(approach[axis]*sign,0,5.1)*STEP||Math.abs(lateral)>span*.82||entry.y<.025||entry.y>.19)continue;
+            candidates.push({ball,entry,lateral,distance:Math.abs(ahead)});
+        }
+        candidates.sort((a,b)=>a.distance-b.distance);
+        for(const {ball,entry,lateral} of candidates){
+            const touch=roller.clone(),lift=transfer.clone();
+            touch[across]+=lateral*.92;
+            lift[across]+=lateral*.83;
+            if(activeModel.hopperTravel&&axis==='x'&&sign>0){
+                const travel=activeModel.bin.max[0]-activeModel.stowedWall;
+                lift.x=Math.min(mouth.x-.10,lift.x+travel*.65);
+            }
+            if(captured.some(other=>!clearsBall(entry,touch,other.ball.local)||
+                !clearsBall(touch,lift,other.ball.local)||other.points.some(p=>!clearsBall(touch,lift,p))))continue;
+            const lane=axis+':'+sign+':'+Math.round(lift[across]/.06);
+            if((activeModel.intakeBlocked.get(lane)??0)>run)continue;
+            const reservation=reserveIntake(axis,sign,lift);
+            if(!reservation){
+                activeModel.intakeBlocked.set(lane,run+6);
+                continue;
+            }
+            carryFuel(ball,'intake',entry);
+            const points=[touch,lift,...(reservation.rise?[reservation.rise]:[]),reservation.entrance,reservation.point];
+            captured.push({ball,index:0,points,axis,sign,mouth:entry,handoffVelocity:vec()});
+            sound('pickup');
+            if(captured.length>=3)return;
+        }
+    }
+}
+function aimedHub(position){
+    // Keep the lock near midfield until the robot crosses to the other side.
+    if(Math.abs(position.x)>.40)activeModel.hubSide=Math.sign(position.x);
+    return hubTarget(position,activeModel.hubSide??-1);
+}
+function hubShotTarget(position,channel,direction){
+    const target=vec(...aimedHub(position).opening);
+    if(channel.pivot)return target;
+    const {channels}=activeModel;
+    const center=channels[0].points.at(-1).clone().lerp(channels.at(-1).points.at(-1),.5);
+    const muzzleOffset=channel.points.at(-1).clone().sub(center).applyQuaternion(quat(body));
+    const lateral=vec(-direction.z,0,direction.x).normalize();
+    return target.addScaledVector(lateral,clamp(muzzleOffset.dot(lateral),-.28,.28));
+}
+function shooterRoute(channel,hoodRotation){
+    const {points,pivot,yaw}=channel;
+    if(!pivot&&!hoodRotation)return points;
+    return points.map((point,index)=>{
+        // The hopper and vertical transfer are fixed to the chassis.
+        if(index<2)return point;
+        const next=point.clone();
+        if(hoodRotation&&index>=points.length-2){
+            next.sub(robot.hoodOrigin).applyQuaternion(hoodRotation).add(robot.hoodOrigin);
+        }
+        return pivot?next.sub(pivot).applyAxisAngle(up,yaw).add(pivot):next;
+    });
+}
+function feed(dt,cmd){
+    const turreted=activeModel.shooter.type.includes('turret');
+    const hoodRotation=robot.row.id===activeModel.row.id?robot.hoodRotation(spin):null;
+    if(turreted){
+        const p=body.translation(),rotation=quat(body),inverse=rotation.clone().invert();
+        const pass=cmd.pass&&!cmd.shoot;
+        const flight=activeModel.shooter.flight;
+        const target=vec(...aimedHub(p).opening);
+        if(pass)target.set((activeModel.hubSide??-1)*(HUB_X+1.72),.075,(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60));
+        const v=body.linvel(),omega=body.angvel();
+        for(const channel of activeModel.channels){
+            const {yaw}=channel;
+            const muzzleOffset=shooterRoute(channel,hoodRotation).at(-1).clone().applyQuaternion(rotation);
+            const motion=vec(omega.x,omega.y,omega.z).cross(muzzleOffset).add(v);
+            const direction=mode==='field'?target.clone().sub(p).sub(muzzleOffset)
+                .addScaledVector(motion,-flight*(pass?.36:1)):vec(-1,0,0);
+            direction.y=0;
+            if(direction.lengthSq()<.04)continue;
+            direction.applyQuaternion(inverse);
+            const wanted=Math.atan2(direction.z,-direction.x)-Math.atan2(channel.forward.z,-channel.forward.x);
+            channel.yaw=wrap(yaw+clamp(wrap(wanted-yaw),-8.2*dt,8.2*dt));
+        }
+        aim=activeModel.channels[0].yaw;
+    }
+    if(cmd.intake&&!stowOverride)hopper=true;
+    // Finish conveying an accepted ball before the moving gate starts closing.
+    const {stowedBin,hopperTravel}=activeModel;
+    const requiresClearance=({local:p})=>{
+        const [floor,roof]=hopperHeights(stowedBin,p.x,RADIUS+.001,p.z);
+        return p.x+RADIUS+.012>stowedBin.max[0]||p.y<floor||p.y>roof;
+    };
+    const holdsExtension=!hopper&&hopperTravel>0&&
+        (stored.some(requiresClearance)||arrows.some(({ball})=>requiresClearance(ball)));
+    const open=Number(hopper||captured.length>0||holdsExtension);
+    const dual=activeModel.row.id==='5000';
+    deploy=response(open*Number(!dual||intakeSide!==2),deploy,5.4,dt);
+    secondaryDeploy=response(open*Number(dual&&intakeSide!==1),secondaryDeploy,5.4,dt);
+    extend=response(open,extend,6.3,dt);
+    if(activeModel.hopperTravel)moveHopperWalls();
+    const firing=Boolean(cmd.shoot||cmd.pass);
+    // Chassis-aimed launchers need a settled chassis for a field shot.
+    const velocity=body.linvel();
+    const canRelease=firing&&(cmd.pass||turreted||mode!=='field'||
+        (Math.hypot(velocity.x,velocity.z)<.85&&Math.abs(body.angvel().y)<.8));
+    spin=response(Number(firing),spin,4.1,dt);
+    lastFire-=dt;
+    for(const t of robot.tracks){
+        if(t.mode!=='spin')continue;
+        const name=t.node.name;
+        if(t.prop!=='quaternion')continue;
+        const roll=/intake|kicker/i.test(name);
+        const rollerDeploy=dual&&/small/i.test(name)?secondaryDeploy:deploy;
+        const force=roll?Number(cmd.intake&&rollerDeploy>.35):/flywheel/i.test(name)?spin:Number(firing||cmd.intake);
+        if(force&&(!dual||!/intake/i.test(name)||(/small/i.test(name)?secondaryDeploy:deploy)>.55)){
+            const speed=/flywheel/i.test(name)?106:roll?33:17;
+            clocks[name]=((clocks[name]||0)+dt*force*speed)%(Math.PI*2);
+        }
+    }
+    if(cmd.intake&&(run%2===0||Math.hypot(velocity.x,velocity.z)>2))intakeFuel(currentIntakes());
+    for(let i=captured.length-1;i>=0;i--){
+        if(advanceIntake(captured[i],dt))captured.splice(i,1);
+    }
+
+    const shooter=activeModel.shooter;
+    const laneCount=activeModel.channels.length;
+    const {laneOrder}=activeModel;
+    let cursor=nextLane%laneCount;
+    let lane=laneOrder[cursor];
+    for(let i=0;i<laneCount&&arrows.some(arrow=>arrow.lane===lane&&(turreted||arrow.index<3));i++){
+        cursor=(cursor+1)%laneCount;
+        lane=laneOrder[cursor];
+    }
+    const feederClear=turreted?arrows.every(a=>a.lane!==lane&&a.index>=3):
+        arrows.length<4&&arrows.every(a=>a.index>=(a.lane===lane?3:1));
+    if(canRelease&&spin>.84&&stored.length&&lastFire<=0&&feederClear){
+        const channel=activeModel.channels[lane];
+        const inlet=channel.points[0];
+        const {min,max}=activeModel.bin;
+        // Prefer the exposed side of the pile. The clear segment takes the
+        // ball out of its cell before it enters the dedicated shooter path.
+        const fromPositive=channel.points[1].x>(min[0]+max[0])/2;
+        const edge=fromPositive?max[0]:min[0];
+        const ordered=stored.slice().sort((a,b)=>
+            (fromPositive?-1:1)*(a.local.x-b.local.x)||
+            a.local.distanceToSquared(inlet)-b.local.distanceToSquared(inlet)+.32*(a.local.y-b.local.y));
+        const ball=ordered.find(item=>hasClearance(item.local,vec(edge,item.local.y,item.local.z),item));
+        if(ball){
+            const entry=vec(edge,ball.local.y,ball.local.z);
+            lastFire=1/shooter.bps;
+            nextLane=cursor+1;
+            stored.splice(stored.indexOf(ball),1);
+            activeModel.hopperWorld.remove(ball,stored.length===0);
+            ball.state='feeding';
+            arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
+        }
+    }
+    if(verify)peakParallel=Math.max(peakParallel,arrows.length);
+    const currentHood=hoodRotation?robot.hoodRotation(spin):null;
+    const ready=[];
+    for(let i=0;i<arrows.length;i++){
+        const a=arrows[i],ball=a.ball;
+        const channel=activeModel.channels[a.lane];
+        const {pivot,yaw,forward}=channel;
+        const points=[a.entry,...shooterRoute(channel,currentHood)];
+        // Once loaded into a turret its fuel rotates with the mechanism.
+        // Otherwise a turn cuts a straight diagonal through the side plate.
+        if(pivot&&a.index>=4&&a.index<points.length-1){
+            ball.local.sub(pivot).applyAxisAngle(up,wrap(yaw-a.yaw)).add(pivot);
+        }
+        a.yaw=yaw;
+        const throat=points.at(-2),opening=points.at(-1);
+        // Rebuild the fuel center from its position in the bore every tick.
+        // The whole segment moves with the turret and hood between ticks.
+        if(a.index===points.length-1)setBoreProgress(a,throat,opening,0);
+        if(!canRelease||spin<.72){
+            if(a.index===points.length-1)setBoreProgress(a,throat,opening,-dt*2.1);
+            continue;
+        }
+        const liftSpeed=turreted?2.6:5.9;
+        if(a.index<points.length-1){
+            const previous=ball.local.clone(),index=a.index;
+            const atThroat=moveThrough(a,points.slice(0,-1),dt,liftSpeed);
+            if(!turreted&&arrows.slice(0,i).some(other=>
+                ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+                ball.local.copy(previous);a.index=index;
+                continue;
+            }
+            if(!atThroat)continue;
+        }
+        if(turreted&&elapsed+STEP*.001<nextRelease)continue;
+        const muzzle=globalPoint(points.at(-1));
+        const pass=cmd.pass&&!cmd.shoot;
+        const direction=forward.clone();
+        if(pivot)direction.applyAxisAngle(up,yaw);
+        direction.applyQuaternion(quat(body));
+        direction.y=0;
+        direction.normalize();
+        const passTarget=vec((activeModel.hubSide??-1)*(HUB_X+1.72),.075,(Math.sign(muzzle.z)||1)*clamp(Math.abs(muzzle.z),1.91,2.60));
+        const passRange=mode==='field'?clamp(passTarget.distanceTo(muzzle),2.8,9):6.5;
+        const chassis=body.translation();
+        const rotation=body.angvel();
+        const motion=vec(rotation.x,rotation.y,rotation.z)
+            .cross(muzzle.clone().sub(chassis)).add(body.linvel());
+        const target=hubShotTarget(chassis,activeModel.channels[a.lane],direction);
+        const hubDelta=target.clone().sub(muzzle);
+        hubDelta.y=0;
+        const hubShot=mode==='field'&&!pass;
+        if(hubShot&&hubDelta.length()<1)continue;
+        const intercept=hubDelta.clone().addScaledVector(motion,-shooter.flight);
+        intercept.y=0;
+        if(hubShot&&direction.dot(intercept.clone().normalize())<Math.cos(pivot?.10:.075)){
+            setBoreProgress(a,throat,opening,-dt*2.1);
+            continue;
+        }
+        const progress=a.boreProgress??0;
+        const released=setBoreProgress(a,throat,opening,dt*(pivot?4.2:5.4));
+        if(!turreted&&arrows.slice(0,i).some(other=>
+            ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+            a.boreProgress=progress;setBoreProgress(a,throat,opening,0);
+            continue;
+        }
+        if(!released)continue;
+        const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15);
+        const v=hubShot?hubLaunchVelocity(muzzle,target,flight):shotVelocity(muzzle,direction,motion,spin,{
+            pass,range:pass?passRange:5,height:pass?.075:muzzle.y,
+            seed:Math.imul(Number(activeModel.row.id),1597334677)^Math.imul(shots+1,3812015801),
+            flight:shooter.flight
+        });
+        if(turreted){
+            ejectFuel(a,muzzle,direction,motion,v,pass);
+            nextRelease=elapsed+1/shooter.bps;
+            arrows.splice(i--,1);
+        }else ready.push({guide:a,muzzle,direction,motion,v,pass});
+    }
+    if(turreted)return;
+    const released=[];
+    for(const shot of ready){
+        const {guide,muzzle,direction,motion,v,pass}=shot;
+        if(released.length===4)break;
+        if(released.some(point=>point.distanceToSquared(muzzle)<clearanceSquared))continue;
+        // Follow the feed immediately when its opening clears. Staggered
+        // delivery and simultaneous exits both arise from the actual guides.
+        if(activeModel.channels.some(({lastBall})=>{
+            if(lastBall?.state!=='flying')return false;
+            const p=lastBall.body.translation();
+            if(muzzle.distanceToSquared(p)>1)return false;
+            // Keep a small clearance even if the following shot closes
+            // the gap after leaving the mechanism.
+            const before=muzzle.clone().sub(p);
+            const after=before.clone().addScaledVector(vec(v.x,v.y,v.z).sub(lastBall.body.linvel()),.24);
+            return !clearsBall(before,after,zero)||before.lengthSq()<(FUEL_DIAMETER+.019)**2;
+        }))continue;
+        ejectFuel(guide,muzzle,direction,motion,v,pass);
+        activeModel.channels[guide.lane].lastBall=guide.ball;
+        released.push(muzzle);
+        arrows.splice(arrows.indexOf(guide),1);
+    }
+}
+function ejectFuel(guide,muzzle,direction,motion,v,pass){
+    const {ball,lane}=guide;
+    ball.lastLane=lane;
+    if(verify){
+        const relative=vec(v.x,v.y,v.z).sub(motion);relative.y=0;
+        testExits.push({lane,error:localPoint(muzzle).distanceTo(ball.local),
+            forward:direction.dot(relative.normalize()),time:elapsed,muzzle:muzzle.toArray()});
+        lastLaunch={lane,position:muzzle.toArray(),direction:direction.toArray(),pass,velocity:v};
+    }
+    ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
+    ball.body.setTranslation(muzzle,true);
+    ball.local=null;
+    ball.body.setLinvel(v,true);
+    ball.body.setAngvel({x:-v.z*11,y:.6,z:v.x*11},true);
+    ball.collider.setCollisionGroups(EXIT_FUEL);
+    ball.clearance=.07;
+    ball.state='flying';shots++;sound('shot');
+}
+function setBoreProgress(guide,throat,opening,distance){
+    const length=throat.distanceTo(opening);
+    guide.boreProgress=clamp((guide.boreProgress??0)+distance/length,0,1);
+    guide.ball.local.copy(throat).lerp(opening,guide.boreProgress);
+    return guide.boreProgress===1;
+}
+function hubLaunchVelocity(muzzle,target,flight){
+    const steps=Math.round(flight/STEP);
+    const damping=1/(1+.19*STEP);
+    const series=damping*(1-damping**steps)/(1-damping);
+    const travel=series*STEP;
+    const drop=9.81*STEP*STEP*damping*(steps-series)/(1-damping);
+    return {x:(target.x-muzzle.x)/travel,y:(target.y-muzzle.y+drop)/travel,z:(target.z-muzzle.z)/travel};
+}
+function tick(cmd){
+    drive(cmd,STEP);
+    feed(STEP,cmd);
+    if(mode==='field'){
+        for(const ball of balls){
+            if(ball.state==='flying'){
+                const p=ball.body.translation();
+                if(p.y>=HUB_LIP)ball.preHub=p;
+            }
+            if(ball.state!=='hub')continue;
+            ball.hubTime+=STEP;
+            const {done,velocity,...point}=hubChute(ball.hub,ball.hubLane,ball.hubTime,RADIUS);
+            if(!done){ball.body.setNextKinematicTranslation(point);continue;}
+            ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
+            ball.body.setTranslation(point,true);
+            ball.body.setLinvel(velocity,true);
+            ball.collider.setCollisionGroups(FUEL);
+            ball.state='flying';ball.clearance=.12;
+        }
+    }
+    world.step();
+    const v=body.linvel();
+    const rotation=quat(body).invert();
+    const angular=body.angvel();
+    const rotating=vec(angular.x,angular.y,angular.z).applyQuaternion(rotation).y;
+    if(stored.length){
+        const previous=activeModel.hopperVelocity;
+        const force=vec((previous.x-v.x)*65,-9.81+clamp((previous.y-v.y)*46,-7,7),(previous.z-v.z)*65)
+            .clampLength(0,22).applyQuaternion(rotation);
+        const turnAcceleration=clamp((rotating-activeModel.hopperYaw)/STEP,-26,26);
+        let roller=null;
+        if(cmd.shoot||cmd.pass){
+            const {min,max}=activeModel.bin;
+            const inlet=activeModel.channels[0].points[1];
+            roller=vec(Math.sign(inlet.x-(min[0]+max[0])/2)*1.1,0,0);
+        }else if(cmd.intake){
+            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):
+                activeModel.bin.cad?vec(captured.length?-3.6:-2.2,0,.55*Math.sin(elapsed*17)):
+                vec(captured.length?-1.35:-.6,0,0);
+        }
+        activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
+    }
+    if(!stored.length)activeModel.bin.flex*=Math.exp(-STEP*5);
+    activeModel.hopperVelocity.set(v.x,v.y,v.z);
+    activeModel.hopperYaw=rotating;
+
+    for(const b of balls){
+        if(mode==='field'&&b.preHub&&b.state==='flying'){
+            const entry=hubEntry(b.preHub,b.body.translation(),RADIUS);
+            b.preHub=null;
+            if(entry){
+                b.hub=entry;b.hubLane=hubLane++;b.hubTime=0;b.state='hub';
+                b.collider.setCollisionGroups(0);
+                b.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
+                b.body.setTranslation(entry,true);
+                continue;
+            }
+        }
+        if(b.state!=='flying')continue;
+        if(b.clearance>0){
+            b.clearance-=STEP;
+            if(b.clearance<=0)b.collider.setCollisionGroups(FUEL);
+        }
+        const p=b.body.translation();
+        if(b.state==='flying'&&p.y<=RADIUS+.025&&b.body.linvel().y<.4)b.state='floor';
+    }
+    elapsed+=STEP;
+    run++;
+}
+
+let ticket=0;
+async function selectRobot(row) {
+    const request=++ticket;
+    loading=true;
+    status.textContent='Loading '+row.id+' · '+row.name+'…';
+    try{
+        const next=await loadRobot(row);
+        if(ticket!==request){disposeRobot(next);return;}
+        if(robot){scene.remove(robot.wrapper);disposeRobot(robot);}
+        robot=next;scene.add(robot.wrapper);
+        setup(row);
+        loading=false;status.textContent='';
+        initialClock=performance.now();
+        $('active-robot').textContent=row.id+' · '+row.name;
+        window.fieldLab.ready=true;
+    }catch(e){
+        console.error(e);
+        if(ticket===request)status.textContent='Could not load robot '+row.id+'. Try another.';
+    }
+}
+$('reset').onclick=()=>{if(!loading&&activeModel){setup(activeModel.row);status.textContent='';accum=0;}};
+const focus=vec(),camAt=vec();
+let accum=0,last=performance.now(),report=0,pixels=Math.min(devicePixelRatio,1.5), frameMean=16;
+const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,sceneMeshes:renderer.info.render.calls,tracks:robot?.tracks.length,physicsSteps:run,
+    position:body?.translation(),velocity:body?.linvel()})};
+window.fieldLab=inspection;
+const query=new URLSearchParams(location.search);
+const verify=query.has('verify');
+const manualPhysics=verify&&query.has('manual');
+let lastLaunch=null,peakParallel=0;
+const testExits=[];
+if(verify){
+    inspection.reset=()=>setup(activeModel.row);
+    inspection.input=control;
+    inspection.trimmed=()=>robot.trimmedTriangles;
+    inspection.rollerTracks=()=>robot.tracks.filter(t=>t.axis).map(t=>t.node.name);
+    inspection.setMode=setMode;
+    inspection.fuelCount=()=>({total:balls.length,staged:balls.filter(ball=>ball.staged).length});
+    inspection.trenchClearance=()=>({robot:activeModel.clearance,field:TRENCH_CLEARANCE});
+    inspection.fieldReady=()=>fieldArt?.name==='FortFRC REBUILT field';
+    inspection.cameraOcclusion=()=>{
+        const fade=fieldArt?.userData.fadeOccluders;
+        return fade?{
+            trench:fade(vec(2,.66,3.2),vec(5,.66,3.2),1),
+            station:fade(vec(9.2,1.2,3.02),vec(7.5,1.2,3.02),1),
+            clear:fade(vec(0,3,0),vec(0,.3,0),1)
+        }:null;
+    };
+    inspection.shooter=id=>shooterProfile(id);
+    inspection.turrets=()=>({aim,pivots:robot.turretPivots.map(x=>x.toArray()),lastLaunch});
+    inspection.heading=radians=>{
+        const heading=new T.Quaternion().setFromAxisAngle(up,radians);
+        body.setRotation(heading,true);
+    };
+    inspection.burst=(id,heading=0,passing=false,position)=>{
+        const original=activeModel.row;
+        setup(roster.find(row=>row.id===id));
+        if(position)inspection.place(...position);
+        inspection.heading(heading);
+        lastLaunch=null;testExits.length=0;
+        const {bps,muzzles}=activeModel.shooter;
+        const count=Math.min(activeModel.testFuel.length,Math.ceil(bps));
+        for(let i=0;i<count;i++)storeFuel(balls[i],activeModel.testFuel[i]);
+        for(let i=0;i<(position?490:370);i++)tick({x:0,z:0,turn:0,intake:false,shoot:!passing,pass:passing});
+        const lanes=[...new Set(balls.slice(0,count).map(b=>b.lastLane).filter(Number.isInteger))].sort();
+        const result={shots,lanes,expected:muzzles.length,aim,lastLaunch,exits:testExits.slice(),hubEntries:hubLane};
+        setup(original);
+        return result;
+    };
+    inspection.loadInspection=()=>{
+        const {min,max}=activeModel.bin;
+        const outside=stored.filter(({local:p})=>{
+            const [floor,roof]=hopperHeights(activeModel.bin,p.x,RADIUS-.001,p.z);
+            return p.y<floor||p.y>roof||p.x-RADIUS<min[0]-.001||p.x+RADIUS>max[0]+.001||
+                p.z-RADIUS<min[2]-.001||p.z+RADIUS>max[2]+.001;
+        }).length;
+        return {bin:activeModel.bin,stored:stored.map(({local:{x,y,z}})=>({x,y,z})),
+            transit:[...captured,...arrows].map(({ball})=>ball.local),shots,
+            escaped:balls.filter(ball=>ball.accepted&&ball.state==='floor'&&ball.lastLane===undefined).length,outside,
+            exits:testExits.slice(),hubEntries:hubLane,lastLaunch,peakParallel};
+    };
+    inspection.debugShot=()=>{
+        const channel=activeModel.channels[arrows[0]?.lane??nextLane%activeModel.channels.length];
+        const forward=channel.forward.clone().applyQuaternion(quat(body));
+        const muzzle=globalPoint(channel.points.at(-1));
+        const target=vec(...aimedHub(body.translation()).opening);
+       return {forward,muzzle,target,velocity:body.linvel(),angular:body.angvel(),
+            arrowIndex:arrows[0]?.index,nextLane,spin};
+    };
+    inspection.setIntakeSide=side=>{intakeSide=side;};
+    inspection.stageFuel=(offset=0,lane=0)=>{
+        const ball=balls.find(item=>item.state==='floor'&&!item.testStaged);
+        if(!ball)return false;
+        const route=currentIntakes()[lane]??activeModel.route;
+        const mouth=route[0].clone();
+        const across=Math.abs(mouth.x)>=Math.abs(mouth.z)?'z':'x';
+        mouth[across]+=offset;
+        ball.body.setTranslation(globalPoint(mouth),true);
+        ball.body.setLinvel(vec(),true);
+        ball.testStaged=true;
+        return true;
+    };
+    inspection.contact=id=>{
+        const original=activeModel.row;
+        setup(roster.find(row=>row.id===id));
+        const fuel=balls[0].body, neighbor=balls[1].body;
+        const {x,z}=body.translation();
+        const edge=activeModel.halfZ;
+        fuel.setTranslation({x,y:RADIUS+.002,z:z+edge+.6},true);
+        fuel.setLinvel({x:0,y:0,z:-3},true);
+        neighbor.setTranslation({x,y:RADIUS+.002,z:z+edge+.31},true);
+        neighbor.setLinvel({x:0,y:0,z:0},true);
+        let neighborSpeed=0;
+        for(let i=0;i<110;i++){
+            world.step();
+            neighborSpeed=Math.max(neighborSpeed,Math.abs(neighbor.linvel().z));
+        }
+        const stopped=neighbor.translation().z-body.translation().z>=edge+.05;
+        setup(original);
+        return {stopped,neighborSpeed};
+    };
+    inspection.step=(cmd,n)=>{if(cmd.close)closed();for(let i=0;i<n;i++)tick({x:0,z:0,turn:0,intake:false,shoot:false,...cmd});return inspection.snapshot();};
+    inspection.place=(x,z)=>{body.setTranslation({x,y:.035,z},true);body.setLinvel({x:0,y:0,z:0},true);};
+    inspection.choose=id=>selectRobot(roster.find(row=>row.id===id));
+    inspection.net=()=>robot.tracks.filter(t=>t.prop==='morphTargetInfluences')
+        .map(t=>t.node.morphTargetInfluences.reduce((a,b)=>a+b,0));
+    inspection.exercise=(id=activeModel.row.id)=>{
+        const original=activeModel.row;
+        setup(roster.find(row=>row.id===id));
+        // Place floor fuel at the measured entrance and verify the full physical handoff.
+        if(id==='9072')for(let i=0;i<75;i++)tick({x:0,z:0,turn:0,intake:true,shoot:false});
+        const b=balls[0],p=globalPoint(activeModel.route[0]);
+        b.body.setTranslation(p,true);b.body.setLinvel({x:0,y:0,z:0},true);
+        const input={x:0,z:0,turn:0,intake:true,shoot:false};
+        for(let i=0;i<170;i++)tick(input);
+        const intake=stored.length;
+        let inFlight=0;
+        for(let i=0;i<300;i++){
+            tick({...input,intake:false,shoot:true});
+            inFlight=Math.max(inFlight,balls.filter(x=>x.state==='flying').length);
+        }
+        const result={intake,inFlight,shots};
+        if(original.id!==id)setup(original);
+        return result;
+    };
+}
+if(!manualPhysics)requestAnimationFrame(function draw(now){
+    requestAnimationFrame(draw);
+    const raw=now-last;
+    const dt=clamp(raw/1000,0,.065);
+    frameMean=response(raw,frameMean,1.2,dt);
+    last=now;
+    const input=control();
+    if(robot&&!paused&&!loading&&!document.hidden&&!menuOpen()){
+        accum+=dt;
+        for(let i=0;accum>=STEP&&i<8;i++,accum-=STEP)tick(input);
+    }else accum=0;
+    if(robot&&body){
+        const p=body.translation(),rotation=body.rotation();
+        robot.wrapper.position.set(p.x,p.y,p.z);
+        robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
+        robot.apply({deploy,secondaryDeploy,hopper:extend,netFlex:activeModel.bin.flex,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
+        focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
+        const desired=focus.clone().add(cameraOffsets[driveView]);
+        camera.position.lerp(desired,1-Math.exp(-5*dt));
+        camAt.copy(focus);
+        ground.position.set(Math.floor(p.x),0,Math.floor(p.z));
+        sun.target.position.set(p.x,0,p.z);
+        sun.position.set(p.x-5,12,p.z+6);
+        camera.lookAt(camAt);
+        fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
+    }
+    let fuelMoved=false;
+    for(let i=0;i<balls.length;i++){
+        const b=balls[i],sleeping=!b.local&&(b.staged||b.body.isSleeping());
+        if(b.renderedSleeping&&sleeping)continue;
+        b.renderedSleeping=sleeping;
+        fuelMoved=true;
+        const pos=b.local?b.local.clone().applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position):b.staged??b.body.translation();
+        const rot=b.local?null:b.body?.rotation();
+        inst.position.set(pos.x,pos.y,pos.z);
+        if(b.hopperBody){
+            const roll=b.hopperBody.rotation();
+            inst.quaternion.set(roll.x,roll.y,roll.z,roll.w).premultiply(robot.wrapper.quaternion);
+        }else if(rot)inst.quaternion.set(rot.x,rot.y,rot.z,rot.w);
+        else inst.quaternion.identity();
+        inst.updateMatrix();
+        fuelMesh.setMatrixAt(i,inst.matrix);
+    }
+    if(fuelMoved)fuelMesh.instanceMatrix.needsUpdate=true;
+    if(now>report){
+        report=now+110;
+        const update=(k,x)=>{if(hud[k].textContent!==String(x))hud[k].textContent=x;};
+        update('fuel',stored.length);
+        update('speed',body?Math.hypot(body.linvel().x,body.linvel().z).toFixed(1):'0.0');
+        const intakeLabel=activeModel?.row.id==='5000'?' · '+['BOTH','LARGE','SMALL'][intakeSide]:'';
+        update('mechanism',(extend>.95?'OPEN':extend>.04?'MOVING':'STOWED')+intakeLabel);
+        if(now-initialClock>2800&&frameMean>25&&pixels>.82){
+            pixels=Math.max(.82,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;
+        }
+    }
+    renderer.render(scene,camera);
+});
+const roster=await (await fetch('./fleet.json?v=14')).json();
+const initial=roster.find(row=>row.id==='9072')||roster[0];
+initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode});
+await selectRobot(initial);

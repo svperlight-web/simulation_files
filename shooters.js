@@ -1,0 +1,48 @@
+// Muzzle coordinates are in robot-local glTF axes. Rates are simulator
+// tuning estimates, except for Asura's team-published 10 BPS.
+const profiles={
+    '581':  ['Drum',           14, .42, -.260,.559,-.010,    [-.16,0,.16]],
+    '1114': ['Wide drum',      24, .44, -.210,.746,-.0059,   [-.1416,0,.1416]],
+    '1425': ['Drum',           12, .45, -.204,.559,-.010,    [-.14,.14]],
+    '1678': ['Wide dumper',    26, .44, -.361,.613,.00672,   [-.2016,0,.2016]],
+    '1690': ['Single turret',   7, .79, -.008,.632,-.130, [0]],
+    '1706': ['Twin turrets',   10, .75, -.235,.519,-.040,    [-.224,.220]],
+    '4915': ['Single turret',   6, .78, -.135,.579,.041, [0]],
+    '5000': ['Single turret',   6, .79,  .064,.577,-.008,   [0]],
+    '6328': ['Wide drum',      24, .47, -.235,.572,.00078,   [-.1794,0,.1794]],
+    '7769': ['Wide dumper',    22, .43, -.194,.553,0,       [-.1155,.1155]],
+    '9072': ['Twin turrets',   10, .78, -.211,.48, 0,   [-.19,.19]],
+};
+const exitForward={'1690':[.91,0,.415],'1706':[-.89,0,-.46],'4915':[0,0,-1],'5000':[1,0,0]};
+export function shooterProfile(id){
+    const [type,bps,flight,x,y,z,lanes]=profiles[id];
+    return {type,bps,flight,forward:exitForward[id]??[-1,0,0],bpsSource:id==='9072'?'Team reported':'Sim estimate',
+        muzzles:lanes.map(offset=>[x,y,z+offset])};
+}
+
+// Centerline landmarks in the model's shooting pose, in metres. Wide
+// shooters have different feed and roller positions even at the same width.
+const feederLandmarks={
+    '581':  [[.015,.27,0],[-.112,.302,0],[-.211,.381,0],[-.226,.494,0]],
+    '1114': [[.096,.297,0],[-.093,.324,0],[-.223,.451,0],[-.216,.640,0]],
+    '1425': [[.055,.246,0],[-.109,.286,0],[-.156,.407,0],[-.203,.496,0]],
+    '1678': [[.096,.248,0],[-.102,.293,0],[-.259,.385,0],[-.337,.533,0]],
+    '1690': [[.060,.263,-.085],[-.134,.305,-.187],[-.119,.426,-.180],[-.068,.544,-.157]],
+    '1706': [[.086,.242,0],[-.076,.270,0],[-.162,.397,0],[-.192,.465,0]],
+    '4915': [[.120,.264,.120],[-.135,.355,.147],[-.135,.474,.127]],
+    '5000': [[.127,.232,0],[-.038,.312,-.008],[-.021,.423,-.008],[.027,.520,-.008]],
+    '6328': [[.078,.247,0],[-.069,.288,0],[-.179,.334,0],[-.195,.516,0]],
+    '7769': [[.125,.263,0],[-.054,.283,0],[-.084,.273,0],[-.134,.273,0],[-.184,.323,0]],
+    '9072': [[.10,.20,0],[-.015,.275,0],[-.111,.35,0]],
+};
+export function fuelChannel(id,muzzle){
+    const points=feederLandmarks[id];
+    const spread=id==='1706'||id==='9072'||profiles[id][6].length>1;
+    const path=points.map(([x,y,z],i)=>[x,y,spread?muzzle[2]*(i===0?.68:1):z]);
+    if(id==='4915')path[2]=[muzzle[0],muzzle[1]-.043,muzzle[2]+.064];
+    if(id==='1706'){
+        path[2][2]+= .040;
+        path[3][2]+= .023;
+    }
+    return [...path,muzzle];
+}
