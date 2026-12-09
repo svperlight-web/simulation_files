@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {carpetTexture} from './environments.js?v=1';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
@@ -147,27 +148,10 @@ export async function loadFortField(renderer){
     }
     scene.userData.removedFaces=removedFaces;
 
-    const tiles=document.createElement('canvas');
-    tiles.width=tiles.height=128;
-    const ctx=tiles.getContext('2d');
-    ctx.fillStyle='#333d4e';
-    ctx.fillRect(0,0,128,128);
-    ctx.fillStyle='#3d4757';
-    ctx.fillRect(0,0,64,64);
-    ctx.fillRect(64,64,64,64);
-    let seed=231;
-    for(let i=0;i<5600;i++){
-        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-        ctx.fillStyle=i%2?'#c3d0db18':'#10182828';
-        ctx.fillRect(seed%128,seed>>>15&127,1,1);
-    }
-    const map=new T.CanvasTexture(tiles);
-    map.colorSpace=T.SRGBColorSpace;
-    map.wrapS=map.wrapT=T.RepeatWrapping;
-    map.repeat.set(10,5);
-    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const map=carpetTexture(renderer);
+    map.repeat.set(16,8);
     const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({map,roughness:.97}));
-    floor.name='Checkered carpet';
+    floor.name='Neutral textured competition carpet';
     floor.rotation.x=-Math.PI/2;
     // The floor collider stays at zero. A 2 mm render separation leaves the
     // thin field tape and foot plates over the carpet without depth ties.
