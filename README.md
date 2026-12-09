@@ -4,7 +4,9 @@
 
 Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
 
-For offline play, open **Menu → Settings → Save for offline play** while connected and wait for the confirmation. Reopen the same link on that browser and device. The download includes every robot and the REBUILT field. A browser can remove its offline data when storage runs low.
+For offline play, open **Menu → Settings → Save for offline play** while connected and wait for the confirmation. Reopen the same link on that browser and device. The download includes every robot and the REBUILT field. Saved copies refresh when the browser reconnects and keep the last complete version until the new download finishes. A browser can remove its offline data when storage runs low.
+
+GitHub Pages publishes automatically when changes reach the [playable repository’s main branch](https://github.com/svperlight-web/fuel-lab/tree/main). The [source repository](https://github.com/svperlight-web/simulation_files) receives the same release.
 
 Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The local package includes the field model. GitHub Pages can load the same model from its pinned FortFRC source commit.
 
@@ -24,7 +26,7 @@ Floor fuel and launched shots use rigid-body physics. The intake searches for a 
 
 Shooter lanes follow separate paths through the pickup, throat, and outlet. Hold Shoot in field practice to turn a fixed shooter toward the nearest hub. Turrets aim independently while you drive. Funnel and outlet positions, hopper walls, and launcher trajectories use simplified geometry.
 
-The REBUILT practice layout includes perimeter walls, hubs, ramps, trenches and simplified towers, outposts and depots. The garage shows configured drive and fire rate targets. Modeled hopper capacities are estimates based on the usable space in the supplied assets.
+The REBUILT practice layout includes perimeter walls, hubs, ramps, trenches and simplified towers, outposts and depots. The garage shows configured drive and fire rate targets. The garage shows each robot’s measured REBUILT pile load alongside public FRS or team figures when available. Fuel Lab checks usable space as fuel enters the hopper.
 
 References for the handling targets are [MoSim’s REBUILT trailer](https://www.youtube.com/watch?v=Nxmr45kVbKY), [MoSim’s drivetrain documentation](https://docs.mosimulator.com/modding/mechanisms/drivesetup/), and [the official changelog](https://github.com/MoSimulator/MoSimulator-Public/releases). The game, interface, and physics code were built separately.
 
@@ -33,3 +35,23 @@ Turreted robots hold a world direction while the chassis turns in the sandbox. I
 Trenches and individual driver stations fade when they block the view of the robot. The field remains solid during the fade.
 
 The field model and staged fuel come from the FortFRC December 7 package. See FORT-FIELD-SOURCE.txt and LICENSE-fort-field.txt. The checker carpet is rendered separately and the field shares the existing regulation-scale collision volumes. Wide dumpers feed continuously through their measured outlets, with up to four balls in the feed guides at a time.
+
+## REBUILT pile test
+
+The browser drove each robot through the same staged fuel piles, turned with the load, and emptied through the shooter. The counts are settled loads from those passes. FRS and team figures describe published estimates or match loads.
+
+| Robot | v45.4 | v45.5 | Reference fuel count |
+| --- | ---: | ---: | --- |
+| 581 · Blazing Bulldogs | 32 | 34 | — |
+| 1114 · Simbot Tim | 29 | 28 | ~90 FRS |
+| 1425 | 18 | 22 | — |
+| 1678 | 31 | 37 | ~85 FRS |
+| 1690 · Orbit | 26 | 27 | ~50 FRS |
+| 1706 | 22 | 28 | ~60 FRS |
+| 4915 | 13 | 16 | — |
+| 5000 · Icarus | 12 | 15 | ~60 FRS (Icarus 2.0) |
+| 6328 · Darwin | 29 | 35 | ~75 team (net hopper) |
+| 7769 · CHUNK | 37 | 39 | ~75 FRS, 50–60 team match load |
+| 9072 · Asura | 14 | 14 | 45 team |
+
+[FRS REBUILT garage](https://rebuilt.frsim.com/) · [Darwin technical binder](https://drive.google.com/file/d/1jdVGivUltPaQ3_wGDXRlkQZBLpTBDL2V/view) · [CHUNK team release](https://www.chiefdelphi.com/t/frc-7769-cad-tech-slides-chunk/521008) · [Asura team release](https://www.chiefdelphi.com/t/team-9072-tigerbots-2026-cad-and-code-release/521421)

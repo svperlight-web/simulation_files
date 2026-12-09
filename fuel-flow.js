@@ -1,4 +1,4 @@
-import {asuraSideClearance,measuredHopperOffset} from './hopper-floor.js';
+import {asuraSideClearance,hasMeasuredHopperFloor,measuredHopperOffset} from './hopper-floor.js?v=2';
 import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=1';
 import {RADIUS} from './physics.js?v=24';
 
@@ -32,7 +32,7 @@ const cadHoppers={
     '1706': {front:[.308,.613],floor:[[.197,.201],[.197,.201]],roof:[[.517,.515],[.517,.515]],width:.347},
     '6328': {front:[.338,.647],floor:[[.15,.229],[.15,.229]],roof:[[.553,.509],[.553,.509]],width:.322},
     '7769': {front:[.304,.603],floor:[[.217,.205],[.215,.178]],roof:[[.549,.523],[.549,.490]],width:.330,fineIntake:true},
-    '9072': {front:[.249,.508],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.342,fineIntake:true}
+    '9072': {front:[.249,.503],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.342,fineIntake:true}
 };
 // Sections through the deployed CAD roller beds. The values are support
 // surfaces after allowing for a fuel sphere's radius, in chassis meters.
@@ -149,7 +149,8 @@ export function hopperBounds(id){
     const cad=cadHoppers[id];
     if(!cad)return {min,max:max.slice(),travel:0,net:false,flex:0};
     const bed=rollerBeds[id];
-    return {id,rollerBed:bed,min:[min[0],Math.min(...cad.floor.flat(),...(bed??[]).map(([,y])=>y)),-cad.width],
+    const mappedFloor=!bed&&hasMeasuredHopperFloor(id);
+    return {id,mappedFloor,rollerBed:bed,min:[min[0],Math.min(...cad.floor.flat(),...(bed??[]).map(([,y])=>y)),-cad.width],
         max:[cad.front[0],Math.max(...cad.roof.flat()),cad.width],
         travel:cad.front[1]-cad.front[0],cad,extension:0,net:true,netPose:hopperNetPose(id,0),fabric:createHopperFabric(),pose:0,flex:0};
 }
@@ -218,7 +219,12 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
         const across=Math.max(0,Math.min(1,(Math.abs(z)+clearance-.225)/.092));
         const frontRail=Math.max(0,Math.min(1,(x-.296)/.062));
         base+=.079*along*across+.037*frontRail;
+        // The blanket bows up in the middle. The top of the polycarbonate
+        // returns at the intake remains solid, even under a full load.
+        const frontPanel=Math.max(0,Math.min(1,(x-.272)/.058));
+        ceiling=Math.min(ceiling,.697-clearance+.10*(1-frontPanel));
     }
+    if(bin.mappedFloor)base-=measuredHopperOffset(bin.id,x,z,bin.extension,'depth');
     return [base,bin.rollerBed?ceiling:Math.max(base,ceiling)];
 }
 
@@ -371,7 +377,7 @@ export function createHopperWorld(R,bin,dt){
         for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
             const x=lerp(min[0]-.02,max[0]+.02,i/n);
             const z=lerp(min[2]-.02,max[2]+.02,j/m);
-            vertices.push(x,rollerBed(bin,x,z),z);
+            vertices.push(x,bin.rollerBed?rollerBed(bin,x,z):hopperHeights(bin,x,0,z,false)[0],z);
             if(i===n||j===m)continue;
             const k=i*(m+1)+j;
             triangles.push(k,k+1,k+m+1,k+1,k+m+2,k+m+1);
@@ -381,7 +387,7 @@ export function createHopperWorld(R,bin,dt){
     }
     function placePanels(){
         for(const {wall,sign} of panels){
-            if(bin.rollerBed&&sign<0){
+            if((bin.rollerBed||bin.mappedFloor)&&sign<0){
                 if(Math.abs(bin.extension-bedExtension)>.01){
                     placeRollerBed(wall);
                     bedExtension=bin.extension;
@@ -493,12 +499,14 @@ export function createHopperWorld(R,bin,dt){
                 if(closest&&!sideRollers.includes(closest))sideRollers.push(closest);
                 // When the moving intake meets a packed layer, its load
                 // transfers to nearby fuel in contact with the roller nip.
-                const activeBed=bin.id==='9072';
+                const activeBed=bin.id!=='1114';
+                const across=axis==='x'?'z':'x';
                 if(activeBed){
                     for(const ball of balls){
                         if(sideRollers.includes(ball))continue;
                         const {local}=ball;
-                        if(local.distanceToSquared(lift)<.211**2&&local.y<lift.y+.10)sideRollers.push(ball);
+                        if(sideRollers.length<5&&local.distanceToSquared(lift)<.243**2&&
+                            local.y<lift.y+.12)sideRollers.push(ball);
                     }
                 }
                 for(const {local,hopperBody} of sideRollers){
@@ -510,6 +518,7 @@ export function createHopperWorld(R,bin,dt){
                     const impulse={x:0,y:Math.max(0,Math.min(46*dt,liftSpeed-velocity.y))*.215,z:0};
                     impulse[axis]=-sign*Math.max(0,Math.min(17*dt,(activeBed?1.06:.85)+velocity[axis]*sign))*.215;
                     if(side)impulse.z=Math.max(-.025,Math.min(.025,(-Math.sign(local.z)*.65-velocity.z)*.215));
+                    else if(activeBed)impulse[across]=dt*.215*2.8*Math.sin(time*15+local[across]*12);
                     hopperBody.applyImpulse(impulse,true);
                 }
             }

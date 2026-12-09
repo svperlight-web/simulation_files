@@ -1,14 +1,14 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=17';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=18';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
 import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=31';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=32';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=30';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
 import {createLiteView,liteRobot} from './lite-view.js?v=1';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
@@ -768,44 +768,61 @@ function upperIntakeRoute(touch,lift,axis,sign){
 function reserveHopperRoute(touch,lift,axis,sign){
     // Search the free volume around a crowded inlet. A clear landing
     // position alone is insufficient if the ball cannot roll to it.
-    if(axis!=='x'||sign!==1||!['1114','1690','9072'].includes(activeModel.row.id)||
-        !stored.length||run<activeModel.nextHopperRoute)return null;
-    activeModel.nextHopperRoute=run+16;
+    if(!stored.length||run<activeModel.nextHopperRoute)return null;
+    activeModel.nextHopperRoute=run+14;
     const {bin}=activeModel,{min,max}=bin;
     const inset=RADIUS+.005,step=.041;
-    const far=min[0]+inset,near=max[0]-inset;
-    const bottom=min[1]+inset,edge=min[2]+inset;
-    const nx=Math.floor((near-far)/step)+1;
+    const longitudinal=axis==='x'?0:2,lateral=axis==='x'?2:0;
+    const across=axis==='x'?'z':'x';
+    const near=sign>0?max[longitudinal]-inset:min[longitudinal]+inset;
+    const bottom=min[1]+inset,edge=min[lateral]+inset;
+    const nx=Math.floor((max[longitudinal]-min[longitudinal]-2*inset)/step)+1;
     const ny=Math.floor((max[1]+bin.flex-inset-bottom)/step)+1;
-    const nz=Math.floor((max[2]-inset-edge)/step)+1;
+    const nz=Math.floor((max[lateral]-inset-edge)/step)+1;
     const obstacles=stored.map(({local})=>local);
     for(const {ball,points} of captured)obstacles.push(ball.local,points.at(-1));
     for(const {ball} of arrows)obstacles.push(ball.local);
     const free=(a,b)=>obstacles.every(point=>clearsBall(a,b,point));
-    if(!free(touch,lift))return null;
+    // The roller is full width. Search nearby transfer lanes if the
+    // nearest one is pressing directly into the pile.
+    const starts=[];
+    for(const rise of [0,.048,.091]){
+        for(const shift of [0,-.063,.063,-.118,.118]){
+            const start=lift.clone();
+            start.y+=rise;
+            start[across]=clamp(start[across]+shift,min[lateral]+inset,max[lateral]-inset);
+            if(free(touch,start)&&(!insideHopper(lift)||insideHopper(start)))starts.push(start);
+        }
+    }
+    if(!starts.length)return null;
     const nodes=new Array(nx*ny*nz),queue=[];
     function node(ix,iy,iz){
         if(ix<0||iy<0||iz<0||ix>=nx||iy>=ny||iz>=nz)return null;
         const key=(ix*ny+iy)*nz+iz;
         if(nodes[key]!==undefined)return nodes[key];
-        const p=vec(near-ix*step,bottom+iy*step,edge+iz*step);
+        const p=vec(0,bottom+iy*step,0);
+        p[axis]=near-sign*ix*step;
+        p[across]=edge+iz*step;
         return nodes[key]=insideHopper(p)&&free(p,p)?{p,ix,iy,iz,parent:null}:null;
     }
     const middle=vec();
     const connects=(a,b)=>insideHopper(middle.copy(a).lerp(b,.5))&&free(a,b);
     for(let ix=0;ix<Math.min(nx,4);ix++)for(let iy=0;iy<ny;iy++)for(let iz=0;iz<nz;iz++){
         const seed=node(ix,iy,iz);
-        if(!seed||Math.abs(seed.p.z-lift.z)>.20||seed.p.y<lift.y-.07||
-            seed.p.y>lift.y+.23||!free(lift,seed.p))continue;
-        // Outside the bay the ball follows the existing roller transfer.
-        // Once inside, its whole diameter must fit for the rest of the path.
-        let entered=false,valid=true;
-        for(let t=0;t<=1;t+=.125){
-            if(insideHopper(middle.copy(lift).lerp(seed.p,t)))entered=true;
-            else if(entered){valid=false;break;}
-        }
-        if(!valid)continue;
-        seed.parent=lift;
+        if(!seed||Math.abs(seed.p[across]-lift[across])>.24||seed.p.y<lift.y-.10||
+            seed.p.y>lift.y+.23)continue;
+        const start=starts.find(start=>{
+            if(!free(start,seed.p))return false;
+            // After crossing the lip the guide cannot leave the hopper again.
+            let entered=false;
+            for(let t=0;t<=1;t+=.125){
+                if(insideHopper(middle.copy(start).lerp(seed.p,t)))entered=true;
+                else if(entered)return false;
+            }
+            return true;
+        });
+        if(!start)continue;
+        seed.parent=start;
         seed.depth=1;
         queue.push(seed);
     }
@@ -815,8 +832,9 @@ function reserveHopperRoute(touch,lift,axis,sign){
         const [floor,roof]=hopperHeights(bin,p.x,inset,p.z);
         const backed=obstacles.some(ball=>ball.y<p.y-.046&&ball.distanceToSquared(p)<(.172)**2);
         const support=p.y-floor<.050||backed;
-        if(support&&near-p.x>.052){
-            const score=(near-p.x)*1.2-(roof-p.y)*(bin.id==='1114'?2.8:1.5)-next.depth*.008;
+        const depth=(near-p[axis])*sign;
+        if(support&&depth>.052){
+            const score=depth*1.2-(roof-p.y)*(bin.id==='1114'?2.8:1.5)-next.depth*.008;
             if(score>bestScore){best=next;bestScore=score;}
         }
         for(const [dx,dy,dz] of hopperRouteSteps){
@@ -829,7 +847,8 @@ function reserveHopperRoute(touch,lift,axis,sign){
     }
     if(!best)return null;
     const path=[];
-    for(let next=best;next!==lift;next=next.parent)path.push(next.p);
+    let start=best;
+    while(start.p){path.push(start.p);start=start.parent;}
     path.reverse();
     const simplified=[path[0]];
     for(let i=1;i<path.length;){
@@ -845,7 +864,7 @@ function reserveHopperRoute(touch,lift,axis,sign){
         simplified.push(path[last]);
         i=last+1;
     }
-    return {points:[lift,...simplified],stagedTransfer:true};
+    return {points:[start,...simplified],stagedTransfer:true};
 }
 const hopperRouteSteps=[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1],
     [-1,1,0],[1,1,0],[-1,-1,0],[1,-1,0],[0,1,-1],[0,1,1],[0,-1,-1],[0,-1,1]];
@@ -897,7 +916,7 @@ function intakeFuel(routes){
                 }else{
                     upperRoute=upperIntakeRoute(touch,lift,axis,sign)??reserveHopperRoute(touch,lift,axis,sign);
                     if(!upperRoute){
-                        if(activeModel.bin.cad)activeModel.intakeContact={lift,axis,sign,until:run+19};
+                        activeModel.intakeContact={lift,axis,sign,until:run+26};
                         activeModel.intakeBlocked.set(lane,run+10);
                         continue;
                     }

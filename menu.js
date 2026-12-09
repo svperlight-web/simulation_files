@@ -1,5 +1,6 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=24';
 import {shooterProfile} from './shooters.js?v=16';
+import {capacityRows} from './capacity.js?v=1';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -67,6 +68,7 @@ export function initMenu({roster,selected,choose,play}){
         for(const [label,value,reference] of [
             ['Launcher',profile.type],['Exit lanes',profile.muzzles.length],
             ['Fire-rate target',profile.bps+' balls/s'],['Rate basis',profile.bpsSource,profile.bpsReference],
+            ...capacityRows(entry.id),
             ['Drive target',DRIVE_SPEED.toFixed(2)+' m/s'],
             ['Acceleration target',DRIVE_ACCELERATION.toFixed(2)+' m/s²']
         ]){
