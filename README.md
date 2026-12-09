@@ -1,6 +1,10 @@
 # REBUILT Fuel Sandbox
 
-**[Play the simulator online](https://svperlight-web.github.io/fuel-lab/?build=45.3)**
+**[Play the simulator online](https://svperlight-web.github.io/fuel-lab/)** · [Open the lightweight view](https://svperlight-web.github.io/fuel-lab/?view=lite)
+
+Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
+
+For offline play, open **Menu → Settings → Save for offline play** while connected and wait for the confirmation. Reopen the same link on that browser and device. The download includes every robot and the REBUILT field. A browser can remove its offline data when storage runs low.
 
 Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The local package includes the field model. GitHub Pages can load the same model from its pinned FortFRC source commit.
 

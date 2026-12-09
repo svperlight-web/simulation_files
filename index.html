@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=16">
+<link rel="stylesheet" href="./style.css?v=17">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
-<main id="viewport" aria-label="3D fuel sandbox"></main>
+<main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
 <aside>
  <button id="open-menu">Menu</button><span id="active-robot"></span>
@@ -20,7 +20,7 @@
  <div><b id="mechanism">STOWED</b><small>HOPPER</small></div>
  <div><b id="speed">0.0</b><small>M/S</small></div>
 </footer>
-<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button></div></div>
+<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button><button aria-label="Open hopper" data-touch="hopper">Open</button></div></div>
 <dialog id="main-menu" aria-labelledby="menu-title">
  <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
  <nav aria-label="Menu"><button data-pane="play">Practice</button><button data-pane="robots">Robot garage</button><button data-pane="settings">Settings</button></nav>
@@ -36,9 +36,28 @@
  </section>
  <section data-panel="robots" hidden><div class="garage-layout"><div id="garage"></div><div id="robot-spec" aria-live="polite"></div></div></section>
  <section data-panel="settings" hidden>
+  <div class="device-options">
+   <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
+   <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 43 MB</small><p id="offline-status" role="status"></p></div>
+  </div>
   <div class="sliders"><label>Sound volume <input id="volume" type="range" min="0" max="1" step=".05"></label><label>Stick deadzone <input id="deadzone" type="range" min=".02" max=".35" step=".01"></label></div>
   <div id="bindings"></div><button id="defaults">Restore defaults</button>
  </section>
 </dialog>
-<script type="module" src="./game.js?v=45.3"></script>
+<noscript><p class="startup-help">Enable JavaScript to play Fuel Lab.</p></noscript>
+<script>
+ const startup=document.querySelector('#status');
+ const startupHelp=()=>{
+   if(window.fieldLab?.ready)return;
+   startup.textContent='Fuel Lab could not start. Reload the page, or ';
+   const lite=document.createElement('a');
+   lite.href='?view=lite';lite.textContent='try lightweight graphics';
+   startup.append(lite,'.');
+ };
+ window.addEventListener('error',event=>{
+   if(event.target instanceof HTMLScriptElement||event.error)startupHelp();
+ },true);
+ window.addEventListener('unhandledrejection',startupHelp);
+</script>
+<script type="module" src="./game.js?v=45.4"></script>
 </html>

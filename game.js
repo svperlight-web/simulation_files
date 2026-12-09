@@ -9,27 +9,56 @@ import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=30';
+import {createLiteView,liteRobot} from './lite-view.js?v=1';
+import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
 const $=id=>document.getElementById(id);
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const status=$('status');
 const hud=Object.fromEntries(['fuel','mechanism','speed'].map(k=>[k,$(k)]));
-const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=T.PCFSoftShadowMap;
-renderer.toneMapping=T.ACESFilmicToneMapping;
-renderer.toneMappingExposure=.98;
-renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));
-$('viewport').append(renderer.domElement);
+const query=new URLSearchParams(location.search);
+const mobile=matchMedia('(pointer: coarse)').matches;
+const graphics=query.get('view');
+const preferLite=graphics==='lite'||(graphics!=='3d'&&
+    (navigator.connection?.saveData||(mobile&&navigator.deviceMemory<=2)));
 const scene=new T.Scene();
 scene.background=new T.Color('#253447');
 scene.fog=new T.FogExp2('#253447',.035);
-const pmrem=new T.PMREMGenerator(renderer);
-const room=new RoomEnvironment();
-scene.environment=pmrem.fromScene(room,.045).texture;
-scene.environmentIntensity=.88;
-room.dispose();pmrem.dispose();
+let renderer=null,lite=null;
+const maxPixels=mobile?1:1.5;
+const liteLink=$('graphics-option');
+function showLiteView(){
+    if(lite)return;
+    lite=createLiteView();
+    renderer?.domElement.remove();
+    $('viewport').append(lite.canvas);
+    liteLink.textContent='Try 3D graphics';
+    const url=new URL(location.href);
+    url.searchParams.set('view','3d');
+    liteLink.href=url.href;
+    $('camera').textContent=['Overview','Close view','Wide view'][driveView];
+    resize();
+}
+if(!preferLite){
+    try{
+        renderer=new T.WebGLRenderer({antialias:!mobile,powerPreference:mobile?'low-power':'high-performance'});
+        renderer.shadowMap.enabled=!mobile;
+        renderer.shadowMap.type=T.PCFSoftShadowMap;
+        renderer.toneMapping=T.ACESFilmicToneMapping;
+        renderer.toneMappingExposure=.98;
+        renderer.setPixelRatio(Math.min(maxPixels,devicePixelRatio||1));
+        const pmrem=new T.PMREMGenerator(renderer),room=new RoomEnvironment();
+        scene.environment=pmrem.fromScene(room,.045).texture;
+        scene.environmentIntensity=.88;
+        room.dispose();pmrem.dispose();
+        $('viewport').append(renderer.domElement);
+    }catch(error){
+        console.warn('Using the lightweight view',error);
+        renderer?.dispose();
+        renderer=null;
+    }
+}
 const camera=new T.PerspectiveCamera(42,1,.19,75);
 camera.position.set(-10,7,5);
 const sun=new T.DirectionalLight('#fff8e6',2.15);
@@ -41,7 +70,8 @@ sun.shadow.bias=-.0003;
 sun.shadow.normalBias=.018;
 scene.add(sun,new T.HemisphereLight('#dceafa','#53657c',.86));
 function resize(){
-    renderer.setSize(innerWidth,innerHeight);
+    if(lite)lite.resize(innerWidth,innerHeight);
+    else renderer?.setSize(innerWidth,innerHeight);
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
 }
 addEventListener('resize',resize);resize();
@@ -68,7 +98,7 @@ fieldMat.map=new T.CanvasTexture(carpet);
 fieldMat.map.colorSpace=T.SRGBColorSpace;
 fieldMat.map.wrapS=fieldMat.map.wrapT=T.RepeatWrapping;
 fieldMat.map.repeat.set(750,750);
-fieldMat.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+fieldMat.map.anisotropy=Math.min(8,renderer?.capabilities.getMaxAnisotropy()??1);
 
 // Render a camera-following patch and use an unbounded physical ground surface.
 const ground=new T.Mesh(new T.PlaneGeometry(150,150),fieldMat);
@@ -80,10 +110,11 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
 let hubLane=0;
 let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
 function showFortField(currentArena){
+    if(lite)return;
     fieldLoad??=loadFortField(renderer)
         .catch(error=>{fieldLoad=null;throw error;});
     fieldLoad.then(model=>{
-        if(arena!==currentArena)return;
+        if(arena!==currentArena||lite)return;
         fieldArt=model;
         fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
         currentArena.group.visible=false;
@@ -136,11 +167,10 @@ addEventListener('keydown',e=>{
     buttons.add(e.code);
 });
 addEventListener('keyup',e=>buttons.delete(e.code));
-addEventListener('blur',()=>buttons.clear());
-$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=['Driver view','Mechanism view','Chase view'][driveView];};
+$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=(lite?['Overview','Close view','Wide view']:['Driver view','Mechanism view','Chase view'])[driveView];};
 $('pause').onclick=togglePause;
 function togglePause(){
-    paused=!paused;buttons.clear();
+    paused=!paused;releaseControls();
     $('pause').textContent=paused?'Resume':'Pause';
     status.textContent=paused?'Paused':(loading?'Loading robot…':'');
 }
@@ -158,7 +188,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseCont
 $('main-menu').addEventListener('close',releaseControls);
 const cameraOffsets=[vec(-2.85,3.73,4.75),vec(-1.65,2.35,2.15),vec(-1.10,1.05,1.37)];
 function control(){
-    const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');
+    let pad;
+    try{pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');}catch{}
     const b=settings.bindings;
     const held=id=>Number(buttons.has(b[id].key)||[...touches.values()].includes(id));
     const down=id=>!!(held(id)||(pad?.buttons[b[id].pad]?.value||0)>.18);
@@ -171,7 +202,7 @@ function control(){
     const intake=down('intake');
     if(!intake)stowOverride=false;
     const [right,downward]=stick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone);
-    const offset=cameraOffsets[driveView];
+    const offset=lite?vec(0,0,1):cameraOffsets[driveView];
     const forward=vec(-offset.x,0,-offset.z).normalize();
     const screenRight=vec(-forward.z,0,forward.x);
     const move=forward.multiplyScalar(held('forward')-held('back')-downward)
@@ -1224,7 +1255,14 @@ async function selectRobot(row) {
     loading=true;
     status.textContent='Loading '+row.id+' · '+row.name+'…';
     try{
-        const next=await loadRobot(row);
+        let next;
+        try{next=lite?liteRobot(row):await loadRobot(row);}
+        catch(error){
+            if(ticket!==request)return;
+            console.warn('Using the lightweight robot view',error);
+            showLiteView();
+            next=liteRobot(row);
+        }
         if(ticket!==request){disposeRobot(next);return;}
         if(robot){scene.remove(robot.wrapper);disposeRobot(robot);}
         robot=next;scene.add(robot.wrapper);
@@ -1240,11 +1278,16 @@ async function selectRobot(row) {
 }
 $('reset').onclick=()=>{if(!loading&&activeModel){setup(activeModel.row);status.textContent='';accum=0;}};
 const focus=vec(),camAt=vec();
-let accum=0,last=performance.now(),report=0,pixels=Math.min(devicePixelRatio,1.5), frameMean=16;
-const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,sceneMeshes:renderer.info.render.calls,tracks:robot?.tracks.length,physicsSteps:run,
+let accum=0,last=performance.now(),report=0,pixels=Math.min(devicePixelRatio||1,maxPixels), frameMean=16;
+const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
     position:body?.translation(),velocity:body?.linvel()})};
 window.fieldLab=inspection;
-const query=new URLSearchParams(location.search);
+if(!renderer)showLiteView();
+renderer?.domElement.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    showLiteView();
+});
+initOffline();
 const verify=query.has('verify');
 const manualPhysics=verify&&query.has('manual');
 let lastLaunch=null,peakParallel=0;
@@ -1257,7 +1300,7 @@ if(verify){
     inspection.setMode=setMode;
     inspection.fuelCount=()=>({total:balls.length,staged:balls.filter(ball=>ball.staged).length});
     inspection.trenchClearance=()=>({robot:activeModel.clearance,field:TRENCH_CLEARANCE});
-    inspection.fieldReady=()=>fieldArt?.name==='FortFRC REBUILT field';
+    inspection.fieldReady=()=>lite?mode==='field'&&Boolean(arena):fieldArt?.name==='FortFRC REBUILT field';
     inspection.cameraOcclusion=()=>{
         const fade=fieldArt?.userData.fadeOccluders;
         return fade?{
@@ -1379,7 +1422,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
-        robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
+        if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(cameraOffsets[driveView]);
         camera.position.lerp(desired,1-Math.exp(-5*dt));
@@ -1391,7 +1434,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
     let fuelMoved=false;
-    for(let i=0;i<balls.length;i++){
+    for(let i=0;!lite&&i<balls.length;i++){
         const b=balls[i],sleeping=!b.local&&(b.staged||b.body.isSleeping());
         if(b.renderedSleeping&&sleeping)continue;
         b.renderedSleeping=sleeping;
@@ -1415,11 +1458,12 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         update('speed',body?Math.hypot(body.linvel().x,body.linvel().z).toFixed(1):'0.0');
         const intakeLabel=activeModel?.row.id==='5000'?' · '+['BOTH','LARGE','SMALL'][intakeSide]:'';
         update('mechanism',(extend>.95?'OPEN':extend>.04?'MOVING':'STOWED')+intakeLabel);
-        if(now-initialClock>2800&&frameMean>25&&pixels>.82){
-            pixels=Math.max(.82,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;
+        if(!lite&&now-initialClock>2800&&frameMean>25&&pixels>.75){
+            pixels=Math.max(.75,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;
         }
     }
-    renderer.render(scene,camera);
+    if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView});
+    else renderer.render(scene,camera);
 });
 const roster=await (await fetch('./fleet.json?v=14')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
