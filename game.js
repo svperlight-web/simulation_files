@@ -4,9 +4,9 @@ import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=11';
 import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=41';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=42';
 import * as T from 'three';
-import {createEnvironments,carpetTexture} from './environments.js?v=9';
+import {createEnvironments,carpetTexture} from './environments.js?v=10';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
@@ -71,7 +71,27 @@ sun.shadow.bias=-.0003;
 sun.shadow.normalBias=.018;
 const hemi=new T.HemisphereLight('#dceafa','#53657c',.86);
 scene.add(sun,hemi);
-const environments=createEnvironments(scene,sun,hemi,mobile);
+const adaptive=query.get('culling')!=='off';
+const environments=createEnvironments(scene,sun,hemi,mobile,adaptive);
+const perfPanel=$('perf-panel'),perfButton=$('perf-toggle');
+function togglePerf(){perfPanel.hidden=!perfPanel.hidden;perfButton.setAttribute('aria-pressed',String(!perfPanel.hidden));}
+perfButton.onclick=togglePerf;
+if(query.has('perf'))togglePerf();
+addEventListener('keydown',e=>{if(e.code==='F3'&&!e.repeat){e.preventDefault();togglePerf();}});
+let nextPerf=0,goodSince=0;
+function reportPerf(now){
+ if(perfPanel.hidden||now<nextPerf)return;nextPerf=now+250;
+ if(lite||!renderer){perfPanel.textContent='Lightweight 2D view';return;}
+ const r=renderer.info.render,s=environments.stats;
+ perfPanel.textContent=[
+ 'RENDER DIAGNOSTICS · '+(adaptive?'ADAPTIVE':'BASELINE'),
+ Math.round(1000/Math.max(1,frameMean))+' FPS  |  '+frameMean.toFixed(1)+' ms',
+ 'Draw calls '+r.calls.toLocaleString()+'  |  Triangles '+r.triangles.toLocaleString(),
+ 'Visible batches '+s.visible+' / '+s.total+'  |  Culled '+s.culled,
+ 'LOD 0 / fixed '+s.lod[0]+'  |  LOD 1 '+s.lod[1]+'  |  LOD 2 '+s.lod[2],
+ 'Visible instance entries '+s.instances+'  |  DPR '+pixels.toFixed(2)
+ ].join('\n');
+}
 function resize(){
     if(lite)lite.resize(innerWidth,innerHeight);
     else renderer?.setSize(innerWidth,innerHeight);
@@ -1473,12 +1493,19 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         update('speed',body?Math.hypot(body.linvel().x,body.linvel().z).toFixed(1):'0.0');
         const intakeLabel=activeModel?.row.id==='5000'?' · '+['BOTH','LARGE','SMALL'][intakeSide]:'';
         update('mechanism',(extend>.95?'OPEN':extend>.04?'MOVING':'STOWED')+intakeLabel);
-        if(!lite&&now-initialClock>2800&&frameMean>25&&pixels>.75){
-            pixels=Math.max(.75,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;
+        if(!lite&&renderer){
+            const ceiling=Math.min(devicePixelRatio||1,maxPixels),floor=Math.min(.75,ceiling);
+            if(frameMean>25&&now-initialClock>2800&&pixels>floor){
+                pixels=Math.max(floor,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;goodSince=0;
+            }else if(frameMean<18&&!menuOpen()&&!document.hidden){
+                if(!goodSince)goodSince=now;
+                if(now-goodSince>8000&&pixels<ceiling){pixels=Math.min(ceiling,pixels+.06);renderer.setPixelRatio(pixels);initialClock=now;goodSince=now;}
+            }else goodSince=0;
         }
     }
     if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView});
-    else {environments.update(dt);renderer.render(scene,camera);}
+    else {environments.update(dt,camera);renderer.render(scene,camera);}
+    reportPerf(now);
 });
 const roster=await (await fetch('./fleet.json?v=14')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
