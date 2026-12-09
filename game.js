@@ -1,11 +1,12 @@
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=18';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=4';
+import {loadFortField} from './fort-field.js?v=5';
 import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=32';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=33';
 import * as T from 'three';
+import {createEnvironments,carpetTexture} from './environments.js?v=1';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
@@ -68,7 +69,9 @@ sun.shadow.mapSize.set(1536,1536);
 Object.assign(sun.shadow.camera,{left:-10,right:10,top:8,bottom:-8,near:1,far:30});
 sun.shadow.bias=-.0003;
 sun.shadow.normalBias=.018;
-scene.add(sun,new T.HemisphereLight('#dceafa','#53657c',.86));
+const hemi=new T.HemisphereLight('#dceafa','#53657c',.86);
+scene.add(sun,hemi);
+const environments=createEnvironments(scene,sun,hemi,mobile);
 function resize(){
     if(lite)lite.resize(innerWidth,innerHeight);
     else renderer?.setSize(innerWidth,innerHeight);
@@ -85,20 +88,9 @@ function finish(key,color,metalness=0,roughness=.55) {
     return materials[key]??=new T.MeshStandardMaterial({color,metalness,roughness});
 }
 const fieldMat=finish('carpet','#667483',0,.95);
-const carpet=document.createElement('canvas');carpet.width=carpet.height=128;
-const ctx=carpet.getContext('2d'), pattern=ctx.createImageData(128,128);
-let grain=42;
-for(let i=0;i<pattern.data.length;i+=4){
-    grain=(Math.imul(grain,1664525)+1013904223)>>>0;
-    const g=180+(grain>>>27)*2;
-    pattern.data.set([g,g,g,255],i);
-}
-ctx.putImageData(pattern,0,0);
-fieldMat.map=new T.CanvasTexture(carpet);
-fieldMat.map.colorSpace=T.SRGBColorSpace;
-fieldMat.map.wrapS=fieldMat.map.wrapT=T.RepeatWrapping;
-fieldMat.map.repeat.set(750,750);
-fieldMat.map.anisotropy=Math.min(8,renderer?.capabilities.getMaxAnisotropy()??1);
+fieldMat.color.set('#ffffff');
+fieldMat.map=carpetTexture(renderer);
+fieldMat.map.repeat.set(150,150);
 
 // Render a camera-following patch and use an unbounded physical ground surface.
 const ground=new T.Mesh(new T.PlaneGeometry(150,150),fieldMat);
@@ -247,7 +239,7 @@ function localPoint(worldPoint){
     const p=body.translation();
     return vec(worldPoint.x-p.x,worldPoint.y-p.y,worldPoint.z-p.z).applyQuaternion(quat(body).invert());
 }
-function setMode(next){
+function setMode(next,map='worlds'){
     if(arena){
         if(fieldArt){scene.remove(fieldArt);fieldArt=null;}
         scene.remove(arena.group);
@@ -259,6 +251,7 @@ function setMode(next){
     mode=next;ground.visible=mode==='sandbox';
     const backdrop=mode==='field'?'#111722':'#253447';
     scene.background.set(backdrop);scene.fog.color.set(backdrop);
+    if(!lite)environments.apply(map,mode);
     if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showFortField(arena);}
     if(activeModel)setup(activeModel.row);
     $('status').textContent=loading?'Loading robot…':'';
@@ -1482,7 +1475,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         }
     }
     if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView});
-    else renderer.render(scene,camera);
+    else {environments.update(dt);renderer.render(scene,camera);}
 });
 const roster=await (await fetch('./fleet.json?v=14')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
