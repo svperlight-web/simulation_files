@@ -1,12 +1,12 @@
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=18';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=5';
+import {loadFortField} from './fort-field.js?v=6';
 import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=33';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=34';
 import * as T from 'three';
-import {createEnvironments,carpetTexture} from './environments.js?v=1';
+import {createEnvironments,carpetTexture} from './environments.js?v=2';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
@@ -47,7 +47,7 @@ if(!preferLite){
         renderer.shadowMap.enabled=!mobile;
         renderer.shadowMap.type=T.PCFSoftShadowMap;
         renderer.toneMapping=T.ACESFilmicToneMapping;
-        renderer.toneMappingExposure=.98;
+        renderer.toneMappingExposure=1.06;
         renderer.setPixelRatio(Math.min(maxPixels,devicePixelRatio||1));
         const pmrem=new T.PMREMGenerator(renderer),room=new RoomEnvironment();
         scene.environment=pmrem.fromScene(room,.045).texture;
@@ -60,7 +60,7 @@ if(!preferLite){
         renderer=null;
     }
 }
-const camera=new T.PerspectiveCamera(42,1,.19,75);
+const camera=new T.PerspectiveCamera(55,1,.12,85);
 camera.position.set(-10,7,5);
 const sun=new T.DirectionalLight('#fff8e6',2.15);
 sun.position.set(-5,12,6);
@@ -159,7 +159,7 @@ addEventListener('keydown',e=>{
     buttons.add(e.code);
 });
 addEventListener('keyup',e=>buttons.delete(e.code));
-$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=(lite?['Overview','Close view','Wide view']:['Driver view','Mechanism view','Chase view'])[driveView];};
+$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];};
 $('pause').onclick=togglePause;
 function togglePause(){
     paused=!paused;releaseControls();
@@ -178,7 +178,8 @@ function releaseControls(){buttons.clear();touches.clear();}
 addEventListener('blur',releaseControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
 $('main-menu').addEventListener('close',releaseControls);
-const cameraOffsets=[vec(-2.85,3.73,4.75),vec(-1.65,2.35,2.15),vec(-1.10,1.05,1.37)];
+const cameraOffsets=[vec(-4.1,1.95,0),vec(-2.6,1.32,0),vec(-2.85,3.73,4.75)];
+function viewOffset(){const offset=cameraOffsets[driveView].clone();if(driveView<2&&body){const direction=vec(1,0,0).applyQuaternion(quat(body));offset.applyAxisAngle(vec(0,1,0),-Math.atan2(direction.z,direction.x));}return offset;}
 function control(){
     let pad;
     try{pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');}catch{}
@@ -194,7 +195,7 @@ function control(){
     const intake=down('intake');
     if(!intake)stowOverride=false;
     const [right,downward]=stick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone);
-    const offset=lite?vec(0,0,1):cameraOffsets[driveView];
+    const offset=lite?vec(0,0,1):viewOffset();
     const forward=vec(-offset.x,0,-offset.z).normalize();
     const screenRight=vec(-forward.z,0,forward.x);
     const move=forward.multiplyScalar(held('forward')-held('back')-downward)
@@ -1436,9 +1437,10 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
-        const desired=focus.clone().add(cameraOffsets[driveView]);
+        const desired=focus.clone().add(viewOffset());
         camera.position.lerp(desired,1-Math.exp(-5*dt));
         camAt.copy(focus);
+        if(!lite&&driveView<2){const ahead=vec(1,0,0).applyQuaternion(quat(body));ahead.y=0;camAt.addScaledVector(ahead,driveView===0?1.05:.65);}
         ground.position.set(Math.floor(p.x),0,Math.floor(p.z));
         sun.target.position.set(p.x,0,p.z);
         sun.position.set(p.x-5,12,p.z+6);
