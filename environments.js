@@ -38,7 +38,7 @@ export function chooseMap(menu,callback){
  menu.append(panel);grid.firstChild.focus();
  menu.addEventListener('close',()=>panel.remove(),{once:true});
 }
-export function createEnvironments(scene,sun,hemi,mobile){
+export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
  let group=null,water=null,snow=null,clock=0,waterTime=null,cheer=null,cheerItems=[];
  const motion={value:0};
  let seed=1;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -70,16 +70,16 @@ export function createEnvironments(scene,sun,hemi,mobile){
   stats.total=chunks.length;stats.visible=stats.culled=stats.instances=0;stats.lod.fill(0);
   const near=mobile?11:15,far=mobile?25:35;
   for(const ch of chunks){
-   const d=camera.position.distanceTo(ch.sphere.center),on=frustum.intersectsSphere(ch.sphere);
+   const d=camera.position.distanceTo(ch.sphere.center),on=!adaptive||frustum.intersectsSphere(ch.sphere);
    let n=ch.level;
-   if(ch.levels.length>1){
+   if(adaptive&&ch.levels.length>1){
     // Hysteresis prevents flicker when crossing a detail threshold.
     if(n===0&&d>near+1.5)n=d>far+2?2:1;
     else if(n===1){if(d<near-1.5)n=0;else if(d>far+2)n=2;}
     else if(n===2&&d<far-2)n=d<near-1.5?0:1;
    }
    ch.level=n;
-   const shadow=!mobile&&d<22;
+   const shadow=!mobile&&(!adaptive||d<22);
    for(let k=0;k<ch.levels.length;k++)for(const m of ch.levels[k]){m.visible=on&&k===n;m.castShadow=shadow&&k===0;}
    if(on){stats.visible++;stats.lod[n]++;stats.instances+=ch.count;}else stats.culled++;
   }
@@ -296,7 +296,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
   chunks.length=0;stats.total=stats.visible=stats.culled=stats.instances=0;stats.lod.fill(0);
   if(!group)return;
   scene.remove(group);const geometries=new Set(),materials=new Set(),textures=new Set();
-  group.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;materials.add(m);if(o.userData.ownsTextures){if(m.map)textures.add(m.map);if(m.normalMap)textures.add(m.normalMap);}}});
+  group.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;materials.add(m);if(o.userData.ownsTextures){if(m.map)textures.add(m.map);if(m.normalMap)textures.add(m.normalMap);}}});
   geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
   group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];
  }
