@@ -96,21 +96,27 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
  const sourceCache=new Map();
  const assetRoot='https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/1009454e3be1490de7e25a14191a3f3248b06a6d/assets/';
  function scatter(name,positions,white=false,fallback=[]){return populate(assetRoot+name+'.glb',positions,fallback,white);}
- const islandDistance=(x,z)=>Math.hypot(x/16.6,z/12.4)+.048*Math.sin(Math.atan2(z,x)*5)+.033*Math.cos(Math.atan2(z,x)*9);
+ const coastScale=[16.6,12.4],seaLevel=-.45;
+ const coast=new T.Vector2(...coastScale);
+ const islandDistance=(x,z)=>Math.hypot(x/coastScale[0],z/coastScale[1])+.048*Math.sin(Math.atan2(z,x)*5)+.033*Math.cos(Math.atan2(z,x)*9);
  const noise2=(x,z)=>Math.sin(x*.29+Math.sin(z*.21)*1.7)*.48+Math.sin(z*.47-x*.13)*.28+Math.sin(x*.91+z*.63)*.12;
  function terrainHeight(x,z,winter){
   if(winter){const d=Math.hypot(x/10,z/6),edge=T.MathUtils.smoothstep(d,1.1,2.5);return -.19+edge*(.62+noise2(x,z)*.75+1.3*Math.exp(-((x+18)**2+(z-13)**2)/100));}
-  const d=islandDistance(x,z);return -.13-.85*T.MathUtils.smoothstep(d,.73,1.17)+T.MathUtils.smoothstep(d,.25,.65)*(1-T.MathUtils.smoothstep(d,.65,.95))*(.24+noise2(x,z)*.40);
+  const d=islandDistance(x,z);
+  const profile=-.13-.85*T.MathUtils.smoothstep(d,.73,1.17)+T.MathUtils.smoothstep(d,.25,.65)*(1-T.MathUtils.smoothstep(d,.65,.95))*(.24+noise2(x,z)*.40);
+  // Flatten below the field carpet and its perimeter before adding dunes.
+  const edge=Math.max(Math.abs(x)-8.4,Math.abs(z)-4.2);
+  return T.MathUtils.lerp(Math.min(profile,-.16),profile,T.MathUtils.smoothstep(edge,0,1.35));
  }
  function groundMesh(winter){
-  const size=winter?122:47,n=mobile?80:150;
+  const size=winter?122:47,n=winter?(mobile?80:150):(mobile?64:116);
   const geo=new T.PlaneGeometry(size,size,n,n);geo.rotateX(-Math.PI/2);
   const pos=geo.attributes.position,col=new Float32Array(pos.count*3);
-  const c=new T.Color(),a=new T.Color(winter?'#b6c9d9':'#b68c54'),b=new T.Color(winter?'#f8faff':'#f4dba1'),wet=new T.Color('#77674c');
+  const c=new T.Color(),a=new T.Color(winter?'#b6c9d9':'#c09b6b'),b=new T.Color(winter?'#f8faff':'#ddbd89'),wet=new T.Color('#887052');
   for(let i=0;i<pos.count;i++){
    const x=pos.getX(i),z=pos.getZ(i),h=terrainHeight(x,z,winter);
    pos.setY(i,h);c.copy(a).lerp(b,T.MathUtils.clamp(.77+noise2(x,z)*.32,0,1));
-   if(!winter)c.lerp(wet,T.MathUtils.smoothstep(islandDistance(x,z),.84,1.02)*.58);
+   if(!winter)c.lerp(wet,T.MathUtils.smoothstep(-h,.26,.47)*.72);
    col.set([c.r,c.g,c.b],i*3);
   }
   geo.setAttribute('color',new T.BufferAttribute(col,3));geo.computeVertexNormals();
@@ -125,9 +131,11 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
     m[key]=tex;m.needsUpdate=true;
    },undefined,()=>{});
   }
-  loadMap('_diff','map',true);
-  if(!mobile){loadMap('_nor_gl','normalMap',false);m.normalScale.setScalar(winter?.42:.55);}
-  m.onBeforeCompile=sh=>{sh.vertexShader='varying vec3 groundP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ngroundP=position;');sh.fragmentShader='varying vec3 groundP;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat grain=fract(sin(dot(floor(groundP.xz*140.),vec2(12.9898,78.233)))*43758.5453);float detail=sin(groundP.x*12.+sin(groundP.z*2.1)*2.7);diffuseColor.rgb*=.94+.07*grain+.025*detail;');};
+  if(winter){
+   loadMap('_diff','map',true);
+   if(!mobile){loadMap('_nor_gl','normalMap',false);m.normalScale.setScalar(.42);}
+  }
+  m.onBeforeCompile=sh=>{sh.vertexShader='varying vec3 groundP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ngroundP=position;');sh.fragmentShader='varying vec3 groundP;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat texel=fract(sin(dot(floor(groundP.xz*96.),vec2(12.9898,78.233)))*43758.5453);float grain=mix(texel,.5,smoothstep(.004,.022,length(fwidth(groundP.xz))));float ripple=sin(dot(groundP.xz,vec2(15.,5.))+sin(groundP.z*2.1)*2.7);float mottling=sin(groundP.x*.9+cos(groundP.z*.73));diffuseColor.rgb*=.95+.10*grain+.024*ripple+.037*mottling;');};
   const mesh=new T.Mesh(geo,m);mesh.userData.ownsTextures=true;mesh.receiveShadow=true;group.add(mesh);
  }
  function grove(cx,cz,count,r,minH,maxH){
@@ -148,10 +156,12 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    }
   }
   if(palm){
-   for(let j=0;j<(low?7:11);j++){const a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a),len=.32+random()*.13;
-    for(let k=1;k<19;k+=low?3:1){const t=k/20,reach=len*t,y=.96+.16*Math.sin(t*3)-.28*t*t;
-     for(const side of [-1,1]){const w=.095*Math.sin(t*Math.PI)*side;const x=dx*reach,z=dz*reach;
-      ribbon([[x,y,z],[x+dx*.045-dz*w*.65,y-.025,z+dz*.045+dx*w*.65],[x+dx*.075-dz*w,y-.075,z+dz*.075+dx*w]],[.005,.012,0],'#285b27','#88aa42');
+   for(let j=0;j<(low?7:11);j++){const a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a),len=.30+random()*.15;
+    const spine=t=>[dx*len*t,.97+.13*Math.sin(t*2.7)-.28*t*t,dz*len*t];
+    ribbon([0,.24,.53,.78,1].map(spine),[.014,.016,.013,.006,0],'#456a2e','#a3b760');
+    for(let k=1;k<19;k+=low?3:1){const t=k/20,[x,y,z]=spine(t);
+     for(const side of [-1,1]){const w=.108*Math.sin(t*Math.PI)*side;
+      ribbon([[x,y,z],[x+dx*.045-dz*w*.65,y-.025,z+dz*.045+dx*w*.65],[x+dx*.075-dz*w,y-.075,z+dz*.075+dx*w]],[.005,.012,0],'#305d2b','#9ab952');
      }
     }
    }
@@ -202,7 +212,7 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
   const high=foliageGeometry(palm),low=foliageGeometry(palm,true);
   for(const subset of cells(places,a=>a[0],a=>a[1])){
    const items=subset.map(a=>[a[0],terrainHeight(a[0],a[1],!palm),a[1],[a[2],a[2],a[2]],[0,a[3],0]]);
-   const trunks=subset.map(a=>[a[0],terrainHeight(a[0],a[1],!palm)+a[2]*.46,a[1],[a[2]*(palm?.035:.045),a[2]*.92,a[2]*(palm?.035:.045)],[0,a[3],palm?.035:0]]);
+   const trunks=subset.map(a=>[a[0],terrainHeight(a[0],a[1],!palm)+a[2]*(palm?.49:.46),a[1],[a[2]*(palm?.052:.045),a[2]*(palm?1.02:.92),a[2]*(palm?.052:.045)],[0,a[3],0]]);
    const leaf0=instance(high,leafMat,items,group,fromArray),wood0=instance(trunk0,bark,trunks,group,fromArray);
    const leaf1=instance(low,leafMat,items,group,fromArray),wood1=instance(trunk1,bark,trunks,group,fromArray);
    const imp=instance(card,cardMat,items,group,fromArray);imp.userData.ownsTextures=true;imp.receiveShadow=false;
@@ -306,10 +316,10 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
   const indoor=id==='worlds'||mode!=='field';
   scene.background.set(indoor?'#080e20':id==='winter'?'#bfd8e8':'#81c8ec');
   scene.fog.color.copy(scene.background);scene.fog.density=indoor?.027:id==='winter'?.031:.018;
-  sun.color.set(indoor?'#fff4e8':id==='winter'?'#e9f5ff':'#fff0ce');sun.intensity=indoor?3.5:id==='winter'?2.65:3.1;
-  hemi.color.set(indoor?'#a9bfff':id==='winter'?'#dcefff':'#d1f5ff');hemi.groundColor.set(indoor?'#252c48':id==='winter'?'#79b5da':'#7894a8');hemi.intensity=indoor?.22:id==='winter'?1.05:.85;
+  sun.color.set(indoor?'#fff4e8':id==='winter'?'#e9f5ff':'#fff2d8');sun.intensity=indoor?3.5:id==='winter'?2.65:2.7;
+  hemi.color.set(indoor?'#a9bfff':id==='winter'?'#dcefff':'#d1f5ff');hemi.groundColor.set(indoor?'#252c48':id==='winter'?'#79b5da':'#bba381');hemi.intensity=indoor?.22:id==='winter'?1.05:1.0;
   scene.environmentIntensity=indoor?.25:id==='winter'?.55:.48;
-  sun.userData.offset=indoor?[-3,15,2]:id==='winter'?[-10,9,5]:[-8,11,-6];
+  sun.userData.offset=indoor?[-3,15,2]:id==='winter'?[-10,9,5]:[-9,8,-7];
   scene.fog.density=indoor?.012:id==='winter'?.022:.0065;
   sun.shadow.radius=2;
   if(mode!=='field')return;
@@ -437,25 +447,28 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));
    snow=new T.Points(g,new T.PointsMaterial({color:'#ffffff',size:.045,transparent:true,opacity:.8,depthWrite:false}));group.add(snow);
   }else{
-   water=plane(190,-.45,'#139eae');
-   water.material.roughness=.28;water.material.metalness=.12;
+   water=plane(190,seaLevel,'#139eae');
    waterTime={value:0};
    water.material.dispose();
-   water.material=new T.ShaderMaterial({uniforms:{uTime:waterTime},vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`uniform float uTime; varying vec3 wp;
+   water.material=new T.ShaderMaterial({uniforms:{uTime:waterTime,uCoast:{value:coast}},vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`uniform float uTime; uniform vec2 uCoast; varying vec3 wp;
    float wave(vec2 p){return sin(dot(p,vec2(1.8,1.1))+uTime*.85)+.52*sin(dot(p,vec2(-2.7,3.4))-uTime*1.15)+.22*sin(dot(p,vec2(8.2,5.9))+uTime*1.8)+.12*sin(dot(p,vec2(-13.,11.))-uTime*2.2);}
    float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
    float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
    void main(){vec2 p=wp.xz;float h=wave(p);float dx=(wave(p+vec2(.04,0.))-h)/.04;float dz=(wave(p+vec2(0.,.04))-h)/.04;
-    vec3 n=normalize(vec3(-dx*.065,1.,-dz*.065)),v=normalize(cameraPosition-wp);float fr=.025+.975*pow(1.-max(dot(n,v),0.),5.);
-    float a=atan(p.y,p.x),d=length(p/vec2(16.6,12.4))+.048*sin(a*5.)+.033*cos(a*9.);
-    float depth=smoothstep(.89,1.85,d);vec3 sand=vec3(.68,.48,.25),lagoon=vec3(.015,.39,.30),ocean=vec3(.008,.075,.19);
-    vec3 c=mix(mix(sand,lagoon,smoothstep(.88,1.18,d)),ocean,depth);
+    vec3 n=normalize(vec3(-dx*.036,1.,-dz*.036)),v=normalize(cameraPosition-wp);float fr=.025+.975*pow(1.-max(dot(n,v),0.),5.);
+    float a=atan(p.y,p.x),d=length(p/uCoast)+.048*sin(a*5.)+.033*cos(a*9.);
+    float depth=smoothstep(.99,1.64,d);vec3 sand=vec3(.37,.29,.17),lagoon=vec3(.012,.36,.31),ocean=vec3(.006,.076,.17);
+    vec3 c=mix(mix(sand,lagoon,smoothstep(.91,1.17,d)),ocean,depth);
     vec2 q=p*3.7+vec2(sin(p.y*1.3+uTime*.4),cos(p.x*1.6-uTime*.42))*.7;float caustic=pow(1.-abs(sin(q.x+sin(q.y))*sin(q.y+sin(q.x))),10.);
-    c+=vec3(.14,.23,.17)*caustic*(1.-depth)*smoothstep(.88,.98,d);
+    c+=vec3(.09,.13,.09)*caustic*(1.-depth)*smoothstep(.88,.98,d);
     vec3 reflection=mix(vec3(.23,.46,.62),vec3(.08,.28,.53),clamp(reflect(-v,n).y,0.,1.));c=mix(c,reflection,fr);
-    vec3 l=normalize(vec3(-.55,.7,-.55));float spec=pow(max(dot(normalize(l+v),n),0.),120.);c+=vec3(1.,.83,.52)*spec*.85;
-    float ripple=.016*sin(a*12.+uTime*1.45)+.009*sin(a*29.-uTime*1.1);float foam=(1.-smoothstep(.005,.027,abs(d-.915-ripple)))*smoothstep(.16,.72,noise(p*5.+uTime*.17));
-    foam+=.42*(1.-smoothstep(.004,.018,abs(d-.957-ripple*.65)))*smoothstep(.38,.85,noise(p*7.-uTime*.24));
+    vec3 l=normalize(vec3(-9.,8.,-7.));float spec=pow(max(dot(normalize(l+v),n),0.),120.);c+=vec3(1.,.83,.52)*spec*.85;
+    float ripple=.009*sin(a*12.+uTime*1.15)+.004*sin(a*29.-uTime*.85);
+    float surge=.015*(.5+.5*sin(uTime*.95+a*3.));
+    float shore=d-.909-ripple;
+    float foam=(1.-smoothstep(.004,.018,abs(shore-surge)))*smoothstep(.22,.68,noise(p*5.+uTime*.17));
+    float breakers=sin(shore*137.+uTime*1.8);
+    foam+=.32*smoothstep(.74,.98,breakers)*smoothstep(.012,.04,shore)*(1.-smoothstep(.046,.128,shore))*smoothstep(.28,.69,noise(p*3.3));
     c=mix(c,vec3(.84,.94,.88),clamp(foam,0.,1.));c=mix(c,vec3(.42,.63,.75),smoothstep(33.,88.,distance(cameraPosition,wp))*.75);
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
@@ -468,33 +481,22 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    for(let i=0;i<35;i++){const a=random()*6.283;rocks.push([12.5*Math.cos(a),-.27,8.5*Math.sin(a),[.4+random(),.3+random()*.35,.4+random()],[0,random()*6,0]]);}
    batch(new T.IcosahedronGeometry(.5,1),'#a8a399',rocks);
    groundMesh(false);hut(12.2,1.4);
-   photoAsset('rock_09',[[-14,5,1.2,.5],[13,-7,.8,1.4]],false);
-   photoAsset('island_tree_03',[[-13,-6,4.2,.8],[12,7,3.8,2]],false);
-   scatter('nature/q-nature150-palmtree-4',[...grove(-13,5,mobile?4:8,2.5,4.5,7),...grove(11,-8,mobile?4:8,2.3,4,6.5)]);
-   scatter('nature/q-stylized-nature-rock-medium-2',[...grove(-13,-5,12,2.3,.5,1.7),...grove(11,8,10,2,.4,1.4)]);
-   scatter('nature/q-stylized-nature-flower-3-group',[...grove(-11,5,18,2,.18,.36),...grove(10,-7,18,2,.18,.38)]);
-   scatter('nature/q-stylized-nature-flower-4-group',[...grove(11,6,14,1.8,.18,.4),...grove(-10,-7,13,1.8,.18,.35)]);
-   scatter('nature/q-nature150-woodlog',[[-14,-3,.32,1.2],[12,-7,.38,2.4]]);
-   scatter('vehicles/k-watercraft-boat-fishing-small',[[17,-5,1.25,.35,-.44]]);
-   const trunks=[],leaves=[],coconuts=[],foam=[],palmPlaces=[];
+   const palmPlaces=[];
    for(let i=0;i<24;i++){
     const a=i*Math.PI*2/24,x=Math.cos(a)*(12.6+random()),z=Math.sin(a)*(8.5+random());
     if((Math.abs(x)<9.2&&Math.abs(z)<5.2)||(x>8.6&&Math.abs(z-1.4)<2.3))continue;
-    const h=3.8+random()*2; palmPlaces.push([x,z,h,random()*6.28]);
-    for(let j=0;j<6;j++)trunks.push([x+j*.07,(j+.5)*h/6,z,[.17,h/6+.02,.17],[0,0,-.15]]);
-    for(let j=0;j<7;j++){const b=j*Math.PI*2/7;leaves.push([x+.42+Math.cos(b)*.65,h-.03,z+Math.sin(b)*.65,[.34,.10,1.5],[.20,-b+Math.PI/2,0]]);}
-    coconuts.push([x+.42,h-.25,z,[.19,.23,.19]]);
+    if(terrainHeight(x,z,false)>seaLevel+.08)palmPlaces.push([x,z,3.6+random()*2.1,random()*6.28]);
    }
    realisticTrees(palmPlaces,true);
-   scatter('nature/q-stylized-nature-grass-common-tall',placeRing(mobile?75:180,9.4,5.4,.16,.42,2.5));
-   scatter('nature/q-stylized-nature-fern-1',placeRing(mobile?18:45,10,5.8,.35,.8,2));
-   scatter('nature/q-stylized-nature-bush-common-flowers',placeRing(20,10,6,.35,.75,1.8));
-   scatter('nature/q-stylized-nature-rock-medium-1',placeRing(25,12,8,.3,.9,1.5));
-   scatter('vehicles/k-watercraft-boat-row-small',[[16.5,3,.65,.8,-.44]]);
-   scatter('props/k-survival-barrel',[[10,3.2,.65,0],[10.7,3.3,.6,1]]);
+   const scrub=placeRing(mobile?28:54,10,5.9,.2,.55,2.2)
+    .filter(([x,z])=>terrainHeight(x,z,false)>seaLevel+.16)
+    .map(([x,z,h,yaw])=>[x,terrainHeight(x,z,false)+h*.23,z,[h*1.6,h*.75,h],[0,yaw,0]]);
+   if(scrub.length){
+    const plants=batch(new T.IcosahedronGeometry(.5,1),'#ffffff',scrub);
+    const greens=['#798144','#5f7542','#889154','#6f814c'].map(color=>new T.Color(color));
+    scrub.forEach((_,i)=>plants.setColorAt(i,greens[i%greens.length]));
+   }
 
-   for(let i=0;i<0;i++){const a=i*Math.PI*2/96;foam.push([12.1*Math.cos(a),-.335,8.1*Math.sin(a),[.66,.012,.12],[0,-a-Math.PI/2,0]]);}
-   // Shoreline foam is calculated by the ocean shader, not geometry.
   }
  }
  function update(dt,camera){
