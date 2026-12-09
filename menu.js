@@ -1,6 +1,7 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=24';
 import {shooterProfile} from './shooters.js?v=16';
 import {capacityRows} from './capacity.js?v=1';
+import {chooseMap} from './environments.js?v=1';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -87,7 +88,7 @@ export function initMenu({roster,selected,choose,play}){
     $('open-menu').onclick=()=>{pane(selectedPane);menu.showModal();};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
-    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{play(button.dataset.play);menu.close();});
+    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='field'){chooseMap(menu,id=>{play('field',id);menu.close();});}else{play(button.dataset.play);menu.close();}});
     $('volume').value=settings.volume;$('deadzone').value=settings.deadzone;
     $('volume').oninput=e=>{settings.volume=Number(e.target.value);save();};
     $('deadzone').oninput=e=>{settings.deadzone=Number(e.target.value);save();};
