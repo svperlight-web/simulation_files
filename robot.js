@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 import {fabricHeight} from './hopper-net.js?v=1';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=20';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=21';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -95,7 +95,7 @@ async function buildHopperNet(wrapper,id){
         pointSamples.push(samples.get(key));
     }
     const material=new T.MeshStandardMaterial({
-        color:id==='9072'?0xc88037:id==='1114'?0xa72e3b:0x313a47,
+        color:id==='9072'?0xc88037:id==='1114'?0xa72e3b:id==='6800'?0x131719:0x313a47,
         roughness:.84,metalness:0
     });
     const net=new T.Mesh(geometry,material);
@@ -127,12 +127,17 @@ async function buildHopperNet(wrapper,id){
 }
 
 export async function loadRobot(row) {
-    const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb');
-    const nodes=new Map();
+    const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb'+(row.id==='6800'?'?v=2':''));
+    const nodes=new Map(),bumperCloth=new Set();
     scene.traverse(n=>{
         nodes.set(n.name,n);
         if(!n.isMesh)return;
         const mats=Array.isArray(n.material)?n.material:[n.material];
+        if(row.id==='6800')for(const m of mats){
+            if(m.name==='Bumper Cloth')bumperCloth.add(m);
+            // Keep Valor's gold markings separate from the dark frame and numbered cloth.
+            if(m.name==='CAD Finish 04')m.color.set('#eabb48');
+        }
         n.castShadow=mats.some(m=>!m.transparent);n.receiveShadow=true;
         for(const m of mats)if(m.transparent){
             m.depthWrite=false;
@@ -194,7 +199,13 @@ export async function loadRobot(row) {
     const hoodReference=hood?new T.Quaternion().fromArray(hood.sampler.evaluate(hoodDuration)).invert():null;
     const hoodDelta=new T.Quaternion();
     const active=row.deploy/30-1/30;
+    let alliance=null;
     return {wrapper,tracks,row,trimmedTriangles,turretPivots,hoodOrigin,
+        setAlliance(next){
+            if(!bumperCloth.size||alliance===next)return;
+            alliance=next;
+            for(const cloth of bumperCloth)cloth.color.set(next<0?'#1551aa':'#c51c33');
+        },
         hoodRotation(spin){
             if(!hood)return null;
             return hoodDelta.fromArray(hood.sampler.evaluate(hoodDuration*spin))
@@ -225,7 +236,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
-        fabric?.(Math.max(deploy,hopper),netFabric);
+        fabric?.(row.id==='6800'?deploy:Math.max(deploy,hopper),netFabric);
     }};
 }
 

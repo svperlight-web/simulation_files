@@ -98,6 +98,7 @@ export const hopperNetRails={
     '1690': [.297,.548,.309,.548,.621,.482,.352,.552],
     '1706': [-.009,.519,.321,.517,.625,.517,.371],
     '6328': [.015,.555,.352,.510,.660,.510,.333],
+    '6800': [-.070,.526,.3975,.525,.6325,.525,.337],
     '7769': [-.020,.552,.322,.543,.624,.494,.349],
     '9072': [.103,.471,.249,.637,.546,.517,.366]
 };
@@ -115,10 +116,18 @@ const intermediateRails={
 };
 const railFrames=Object.fromEntries(Object.entries(hopperNetRails).map(([id,rails])=>{
     const [,backY,closed,closedY,open,openY,,backOpenY=backY]=rails;
-    return [id,[[closed,closedY,backY],...intermediateRails[id],[open,openY,backOpenY]]];
+    return [id,[[closed,closedY,backY],...(intermediateRails[id]??[]),[open,openY,backOpenY]]];
 }));
 export function hopperNetPose(id,pose){
-    const [back,,closed,,open,,width]=hopperNetRails[id];
+    const [back,,closed,closedY,open,,width]=hopperNetRails[id];
+    if(id==='6800'){
+        // Linear interpolation of the same 19 samples used in the GLB.
+        const phase=Math.min(18,Math.max(0,pose*18));
+        const index=Math.min(17,Math.floor(phase));
+        const at=i=>{const u=Math.min(1,Math.max(0,((i/9)-.35)/1.45));return u*u*(3-2*u);};
+        const extension=lerp(at(index),at(index+1),phase-index);
+        return {back,backY:hopperNetRails[id][1],front:lerp(closed,open,extension),frontY:closedY,width,extension};
+    }
     const phase=Math.min(4,Math.max(0,pose*4));
     const i=Math.min(3,Math.floor(phase));
     const frames=railFrames[id];
@@ -148,7 +157,9 @@ function fabricClearance(bin,x,z,clearance){
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
     const cad=cadHoppers[id];
-    if(!cad)return {min,max:max.slice(),travel:id==='6800'?.235:0,net:false,flex:0};
+    if(id==='6800')return {id,min:[...min],max:max.slice(),travel:.235,net:true,
+        netPose:hopperNetPose(id,0),fabric:createHopperFabric(),pose:0,extension:0,flex:0};
+    if(!cad)return {min,max:max.slice(),travel:0,net:false,flex:0};
     const bed=rollerBeds[id];
     const mappedFloor=!bed&&hasMeasuredHopperFloor(id);
     return {id,mappedFloor,rollerBed:bed,min:[min[0],Math.min(...cad.floor.flat(),...(bed??[]).map(([,y])=>y)),-cad.width],

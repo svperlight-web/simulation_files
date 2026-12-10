@@ -12,6 +12,7 @@ const rigs={
     '4915': {"pivots":[[-0.134718,0.404161,0.146974]]},
     '5000': {"pivots":[[-0.002455,0.406564,0]],"pivot":[0.006453,0.418118,-0.016745],"hood":[[0.1300088,0,0,0.9915159],[0.1300088,0,0,0.9915159],[0.1300088,0,0,0.9915159],[0.1300088,0,0,0.9915159],[0.1300088,0,0,0.9915159],[0.1300088,0,0,0.9915159],[0.0889558,0,0,0.9960354],[0.0093441,0,0,0.9999594],[0,0,0,1.000006]]},
     '6328': {"pivots":[],"pivot":[-0.163829,0.443232,0.000536],"hood":[[0,0,-0.0723594,0.9973754],[0,0,-0.0723594,0.9973754],[0,0,-0.0723594,0.9973754],[0,0,-0.0723594,0.9973754],[0,0,-0.0723594,0.9973754],[0,0,-0.0723594,0.9973754],[0,0,-0.0494502,0.9987693],[0,0,-0.0051853,0.9999793],[0,0,0,0.9999936]]},
+    '6800': {pivots:[],pivot:[-.26035,.4745,0]},
     '7769': {"pivots":[],"pivot":[-0.228829,0.494953,0],"hood":[[0,0,0.1084316,0.9941039],[0,0,0.1084316,0.9941039],[0,0,0.1084316,0.9941039],[0,0,0.1084316,0.9941039],[0,0,0.1084316,0.9941039],[0,0,0.1084316,0.9941039],[0,0,0.1065201,0.9943105],[0,0,0.0482085,0.9988358],[0,0,0,1]]},
     '9072': {"pivots":[[-0.10795,0.31815,-0.1905],[-0.10795,0.31815,0.1905]]}
 };
@@ -23,6 +24,13 @@ export function liteRobot(row){
         turretPivots:rig?.pivots.map(p=>new T.Vector3(...p))??[],
         hoodOrigin:rig?.pivot?new T.Vector3(...rig.pivot):null,
         hoodRotation(spin){
+            if(row.id==='6800'){
+                const phase=Math.min(18,Math.max(0,spin*18)),i=Math.min(17,Math.floor(phase));
+                const halfAngle=k=>{const u=k/18;return (1-u*u*(3-2*u))*Math.PI*.1;};
+                const a=halfAngle(i),b=halfAngle(i+1);
+                return orientation.set(0,0,Math.sin(a),Math.cos(a))
+                    .slerp(new T.Quaternion(0,0,Math.sin(b),Math.cos(b)),phase-i);
+            }
             if(!hood)return null;
             const frame=spin*(hood.length-1),i=Math.min(Math.floor(frame),hood.length-2);
             return orientation.copy(hood[i]).slerp(hood[i+1],frame-i);
@@ -87,10 +95,17 @@ export function createLiteView(){
         forward.set(1,0,0).applyQuaternion(q);
         ctx.rotate(Math.atan2(forward.z,forward.x));
         const {halfX,halfZ}=model;
-        outline(0,0,halfX*2+.06,halfZ*2+.06,'#8ac0ff');
-        outline(0,0,halfX*2-.06,halfZ*2-.06,'#21384c');
+        outline(0,0,halfX*2+.06,halfZ*2+.06,model.row.id==='6800'?(arena&&(model.hubSide??-1)<0?'#2d73d7':'#dd3b50'):'#8ac0ff');
+        outline(0,0,halfX*2-.06,halfZ*2-.06,model.row.id==='6800'?'#222628':'#21384c');
         const [min,max]=[model.bin.min,model.bin.max];
-        outline((min[0]+max[0])*.5,(min[2]+max[2])*.5,max[0]-min[0],max[2]-min[2],'#3a5568');
+        outline((min[0]+max[0])*.5,(min[2]+max[2])*.5,max[0]-min[0],max[2]-min[2],model.row.id==='6800'?'#34383a':'#3a5568');
+        if(model.row.id==='6800'&&model.bin.netPose){
+            const {back,front,width:netWidth}=model.bin.netPose;
+            ctx.strokeStyle='#877349';ctx.lineWidth=.009;ctx.beginPath();
+            for(let x=back;x<=front;x+=.075){ctx.moveTo(x,-netWidth);ctx.lineTo(x,netWidth);}
+            for(let z=-netWidth;z<=netWidth;z+=.074){ctx.moveTo(back,z);ctx.lineTo(front,z);}
+            ctx.stroke();
+        }
         for(const [route,amount] of [[model.route,deploy],[model.rearRoute,secondaryDeploy]]){
             if(!route||amount<.08)continue;
             const mouth=route[0],axis=Math.abs(mouth.x)>=Math.abs(mouth.z)?'x':'z';

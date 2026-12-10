@@ -58,4 +58,4 @@ The browser drove each robot through the same staged fuel piles, turned with the
 
 ### 6800 Downpour
 
-Downpour pairs a folding intake with a sliding hopper and adjustable shooter hood. The browser model is adapted from [Valor 6800’s published Downpour CAD](https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715). Mechanism timing and shot tuning are simulator estimates; this version scores in one direction and omits the climber.
+Downpour pairs a folding intake with a sliding hopper with a net, and adjustable shooter hood. The browser model is adapted from [Valor 6800’s published Downpour CAD](https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715). A quick touchscreen Shoot tap queues a shot when loaded. Mechanism timing and shot tuning are simulator estimates; this version scores in one direction and omits the climber.

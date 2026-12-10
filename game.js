@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=20';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=21';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
@@ -9,8 +9,8 @@ import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=33';
-import {createLiteView,liteRobot} from './lite-view.js?v=1';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=34';
+import {createLiteView,liteRobot} from './lite-view.js?v=2';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
@@ -187,14 +187,23 @@ function togglePause(){
     status.textContent=paused?'Paused':(loading?'Loading robot…':'');
 }
 const touches=new Map();
+let touchShot=null;
 for(const key of document.querySelectorAll('[data-touch]')){
     key.onpointerdown=e=>{
         e.preventDefault();key.setPointerCapture(e.pointerId);
         touches.set(e.pointerId,key.dataset.touch);
+        if(key.dataset.touch==='shoot'&&activeModel?.row.id==='6800'&&
+            !paused&&!loading&&!menuOpen()&&(stored.length||arrows.length||captured.length)){
+            // Keep a quick touch alive long enough for the flywheel and feed.
+            touchShot={shot:shots,until:elapsed+2.4};
+        }
     };
-    key.onlostpointercapture=key.onpointercancel=key.onpointerup=e=>touches.delete(e.pointerId);
+    key.onlostpointercapture=key.onpointercancel=key.onpointerup=e=>{
+        touches.delete(e.pointerId);
+        if(e.type==='pointercancel'&&key.dataset.touch==='shoot')touchShot=null;
+    };
 }
-function releaseControls(){buttons.clear();touches.clear();}
+function releaseControls(){buttons.clear();touches.clear();touchShot=null;}
 addEventListener('blur',releaseControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
 $('main-menu').addEventListener('close',releaseControls);
@@ -212,6 +221,7 @@ function control(){
         if(pressed&&!previousInputs[id]&&!paused&&!loading&&!menuOpen())action();
         previousInputs[id]=pressed;
     }
+    if(touchShot&&(shots!==touchShot.shot||elapsed>=touchShot.until||down('pass')))touchShot=null;
     const intake=down('intake');
     if(!intake)stowOverride=false;
     const [right,downward]=stick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone);
@@ -223,7 +233,7 @@ function control(){
     if(move.lengthSq()>1)move.normalize();
     const turn=stick(pad?.axes[2]??0,0,settings.deadzone)[0];
     return {x:move.x,z:move.z,turn:clamp(turn+held('turnRight')-held('turnLeft'),-1,1),
-        intake:intake&&!stowOverride,shoot:down('shoot'),pass:down('pass')};
+        intake:intake&&!stowOverride,shoot:down('shoot')||Boolean(touchShot),pass:down('pass')};
 }
 function spawnBalls(){
     for(const b of balls)if(b.body)world.removeRigidBody(b.body);
@@ -278,7 +288,7 @@ function setMode(next,map='winter'){
     $('status').textContent=loading?'Loading robot…':'';
 }
 function setup(row){
-    activeModel?.hopperWorld.free();
+    activeModel?.hopperWorld?.free();
     if(body)world.removeRigidBody(body);
     const [lo,hi]=row.bounds;
     // Use the chassis footprint. Deployed intake overhang is represented by the intake gate.
@@ -363,7 +373,7 @@ function setup(row){
     wheels.fill(0);clocks={};captured=[];stored=[];arrows=[];nextLane=0;run=0;
     spawnBalls();
     if(verify){testExits.length=0;lastLaunch=null;peakParallel=0;}
-    buttons.clear();
+    releaseControls();
     paused=false;
     $('pause').textContent='Pause';
 }
@@ -591,8 +601,7 @@ function moveHopperWalls(){
     const {bin,row,hopperTravel,stowedWall}=activeModel;
     bin.pose=row.id==='6800'?deploy:Math.max(deploy,extend);
     if(bin.net)bin.netPose=hopperNetPose(row.id,bin.pose);
-    const travelPhase=clamp((bin.pose*2-.35)/1.45,0,1);
-    bin.extension=row.id==='6800'?travelPhase*travelPhase*(3-2*travelPhase):bin.netPose.extension;
+    bin.extension=bin.netPose.extension;
     const extension=hopperTravel*bin.extension;
     bin.max[0]=stowedWall+extension;
     if(Math.abs(extension-activeModel.colliderTravel)<.001)return;
@@ -1481,6 +1490,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
+        robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):1);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(viewOffset());
@@ -1533,7 +1543,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     else {environments.update(dt,camera);renderer.render(scene,camera);}
     reportPerf(now);
 });
-const roster=await (await fetch('./fleet.json?v=16')).json();
+const roster=await (await fetch('./fleet.json?v=17')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
 initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode});
 await selectRobot(initial);
