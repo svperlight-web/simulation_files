@@ -1,6 +1,6 @@
 import {downpourHoodAngle,downpourLaunchReference} from './shooters.js?v=18';
 import * as T from 'three';
-import {RADIUS} from './physics.js?v=24';
+import {RADIUS} from './physics.js?v=25';
 
 // Launcher pivots and sampled hood rotations from the same CAD rigs as 3D.
 const rigs={

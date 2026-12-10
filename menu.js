@@ -1,6 +1,6 @@
-import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=24';
+import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {capacityRows} from './capacity.js?v=1';
+import {capacityRows} from './capacity.js?v=2';
 import {chooseMap} from './environments.js?v=12';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],

@@ -3,10 +3,14 @@
 const lastU=12,lastV=10,stride=lastV+1;
 // Net lift above its resting shape. Perimeter knots never move.
 const maxStretch=.185;
+// Subject the large blanket rigs to the same contact solver, but with
+// extra travel and a softer return. No new volume without a load.
+const blanketLimits={'1114':[.262,111],'1678':[.240,127],'9072':[.262,112]};
 
-export function createHopperFabric(){
+export function createHopperFabric(id){
     const count=(lastU+1)*stride;
-    return {
+    const [limit,spring]=blanketLimits[id]??[maxStretch,147];
+    return {limit,spring,
         height:new Float32Array(count),
         velocity:new Float32Array(count),
         force:new Float32Array(count),
@@ -26,7 +30,7 @@ export function fabricHeight(fabric,u,v){
 }
 
 export function stepHopperFabric(fabric,pose,contacts,dt){
-    const {height,velocity,force}=fabric;
+    const {height,velocity,force,limit=maxStretch,spring=147}=fabric;
     if(!contacts.length&&!fabric.peak)return;
     const span=pose.front-pose.back,width=pose.width*2;
     const radius=.148;
@@ -46,15 +50,15 @@ export function stepHopperFabric(fabric,pose,contacts,dt){
     for(let i=1;i<lastU;i++)for(let j=1;j<lastV;j++){
         const k=i*stride+j,h=height[k];
         const neighbors=height[k-stride]+height[k+stride]+height[k-1]+height[k+1];
-        const acceleration=Math.min(130,force[k])+290*(neighbors-4*h)-147*h;
+        const acceleration=Math.min(130,force[k])+290*(neighbors-4*h)-spring*h;
         velocity[k]=(velocity[k]+dt*acceleration)*damping;
     }
     let peak=0;
     for(let i=1;i<lastU;i++)for(let j=1;j<lastV;j++){
         const k=i*stride+j;
         const next=height[k]+velocity[k]*dt;
-        height[k]=Math.max(0,Math.min(maxStretch,next));
-        if(next<=0||next>=maxStretch)velocity[k]=0;
+        height[k]=Math.max(0,Math.min(limit,next));
+        if(next<=0||next>=limit)velocity[k]=0;
         peak=Math.max(peak,height[k]);
     }
     if(!contacts.length&&peak<.0001){height.fill(0);velocity.fill(0);peak=0;}

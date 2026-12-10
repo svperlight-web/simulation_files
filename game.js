@@ -1,19 +1,19 @@
 import {createFreeCamera} from './free-camera.js?v=1';
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=25';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=46';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=47';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=38';
-import {createLiteView,liteRobot} from './lite-view.js?v=5';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=39';
+import {createLiteView,liteRobot} from './lite-view.js?v=6';
 import {initOffline} from './offline.js?v=1';
-import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
+import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=25';
 
 const $=id=>document.getElementById(id);
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);

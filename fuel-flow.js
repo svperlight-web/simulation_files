@@ -1,6 +1,6 @@
 import {asuraSideClearance,hasMeasuredHopperFloor,measuredHopperOffset} from './hopper-floor.js?v=2';
-import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=3';
-import {RADIUS} from './physics.js?v=24';
+import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=4';
+import {RADIUS} from './physics.js?v=25';
 
 export const FUEL_DIAMETER=2*RADIUS;
 const pitch=FUEL_DIAMETER+.006;
@@ -45,6 +45,13 @@ const rollerBeds={
         [.084,.184],[.142,.205],[.198,.226],[.255,.238],
         [.313,.249],[.407,.248],[.642,.244]
     ],
+    // Citrus Circuits: rear floor, the driven roller rise, and the
+    // drop into the forward receiving deck. Taken from the deployed mesh.
+    '1678': [
+        [-.135,.182],[-.079,.186],[-.030,.189],[.055,.181],[.115,.228],
+        [.179,.251],[.204,.262],[.247,.214],[.287,.176],[.353,.187],
+        [.408,.209],[.467,.226],[.527,.239]
+    ],
     '1690': [
         [-.045,.194], [.08,.155], [.18,.160], [.27,.177],
         [.32,.181], [.36,.167], [.40,.228], [.48,.304], [.603,.329]
@@ -66,8 +73,10 @@ function proceduralRollerBed(bin,x,z){
     const [x0,y0]=sections[i-1], [x1,y1]=sections[i];
     const across=Math.abs(z);
     const side=bin.id==='9072'?
-        Math.min(.14,Math.max(0,across-.105)*1.04)*Math.max(0,Math.min(1,(.42-x)/.12)):
-        bin.id==='6800'?0:Math.min(.09,Math.max(0,across-.215)*.95);
+        // CAD scans showed the old 140 mm side ramp occupied the open
+        // roller-bed shoulders. It is a shallow lip, not a solid ramp.
+        Math.min(.034,Math.max(0,across-.172)*.48)*Math.max(0,Math.min(1,(.42-x)/.12)):
+        bin.id==='6800'||bin.id==='1678'?0:Math.min(.09,Math.max(0,across-.215)*.95);
     const turret=bin.id==='1690'?
         Math.min(.10,Math.max(0,.02-z)*.55)*Math.max(0,Math.min(1,(.23-x)/.13)):0;
     const open=lerp(y0,y1,Math.max(0,Math.min(1,(x-x0)/(x1-x0))))+side+turret;
@@ -80,7 +89,7 @@ function proceduralRollerBed(bin,x,z){
 }
 
 function rollerBed(bin,x,z){
-    return proceduralRollerBed(bin,x,z)-measuredHopperOffset(bin.id,x,z,bin.extension,'depth');
+    return proceduralRollerBed(bin,x,z)-(bin.id==='1678'?0:measuredHopperOffset(bin.id,x,z,bin.extension,'depth'));
 }
 function bedClearance(bin,x,z,radius){
     if(!bin.rollerBed){
@@ -93,7 +102,7 @@ function bedClearance(bin,x,z,radius){
     let support=proceduralRollerBed(bin,x,z)+radius;
     for(const [dx,dz,dy] of supportSamples)
         support=Math.max(support,proceduralRollerBed(bin,x+dx*radius,z+dz*radius)+dy*radius);
-    return support-measuredHopperOffset(bin.id,x,z,bin.extension,'depth')+
+    return support-(bin.id==='1678'?0:measuredHopperOffset(bin.id,x,z,bin.extension,'depth'))+
         (bin.id==='9072'?Math.max(0,radius-RADIUS+.001)*.75:0);
 }
 // Back x and height, shut front x and height, open front x and height,
@@ -154,15 +163,22 @@ export function hopperNetSag(u,v,pose,id){
     if(id==='6800')return (.024+.014*pose)*weight;
     return .029*pose*weight;
 }
-function fabricClearance(bin,x,z,clearance){
-    if(!bin.fabric?.peak)return 0;
-    const {back,front,width}=bin.netPose;
-    const u=(x-back)/(front-back),v=(z+width)/(2*width);
-    const spreadX=clearance*.45/(front-back),spreadZ=clearance*.45/(2*width);
-    // A sphere touches the tighter parts of the net around its center too.
-    return Math.min(fabricHeight(bin.fabric,u,v),
-        fabricHeight(bin.fabric,u-spreadX,v),fabricHeight(bin.fabric,u+spreadX,v),
-        fabricHeight(bin.fabric,u,v-spreadZ),fabricHeight(bin.fabric,u,v+spreadZ));
+function clothCeiling(bin,x,z,radius,allowFlex){
+    const {back,front,width,backY,frontY}=bin.netPose;
+    if(x<back-radius||x>front+radius||Math.abs(z)>width+radius)return null;
+    // Sweep the actual top of a sphere under the same surface drawn by
+    // the renderer. Off-center samples don't have a full radius of height.
+    let ceiling=Infinity;
+    const visit=(px,pz,dome)=>{
+        const u=(px-back)/(front-back),v=(pz+width)/(2*width);
+        if(u<0||u>1||v<0||v>1)return;
+        const surface=lerp(backY,frontY,u)-hopperNetSag(u,v,bin.pose,bin.id)+
+            (allowFlex?fabricHeight(bin.fabric,u,v):0);
+        ceiling=Math.min(ceiling,surface-dome);
+    };
+    visit(x,z,radius);
+    for(const [dx,dz,dy] of supportSamples)visit(x+dx*radius,z+dz*radius,dy*radius);
+    return Number.isFinite(ceiling)?ceiling:null;
 }
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
@@ -172,7 +188,7 @@ export function hopperBounds(id){
     const mappedFloor=!bed&&hasMeasuredHopperFloor(id);
     return {id,mappedFloor,rollerBed:bed,min:[min[0],Math.min(...cad.floor.flat(),...(bed??[]).map(([,y])=>y)),-cad.width],
         max:[cad.front[0],Math.max(...cad.roof.flat()),cad.width],
-        travel:cad.front[1]-cad.front[0],cad,extension:0,net:true,netPose:hopperNetPose(id,0),fabric:createHopperFabric(),pose:0,flex:0};
+        travel:cad.front[1]-cad.front[0],cad,extension:0,net:true,netPose:hopperNetPose(id,0),fabric:createHopperFabric(id),pose:0,flex:0};
 }
 
 function panel(bin,pair){
@@ -190,25 +206,19 @@ function raisedRoof(bin){
     return {seam,backY,frontY,slope:(frontY-backY)/Math.max(.001,end-seam)};
 }
 export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
-    const bow=allowFlex?fabricClearance(bin,x,z,clearance):0;
-    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
+    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance];
     const roof=panel(bin,'roof'),dx=x-bin.min[0];
     const room=measuredHopperOffset(bin.id,x,z,bin.extension,'headroom');
-    let ceiling=roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)+bow+room;
-    if(bin.cad?.raisedRear){
+    let ceiling=roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)+room;
+    // The flexible blanket is the ceiling where it actually covers the
+    // hopper. A second flat lid in the same space used to veto real room.
+    const cloth=bin.fabric?clothCeiling(bin,x,z,clearance,allowFlex):null;
+    if(bin.cad.raisedRear){
         const {seam,backY,slope}=raisedRoof(bin);
-        const netSide=backY+(x-seam)*slope-clearance*Math.hypot(1,slope)+bow;
-        ceiling=bin.max[0]-seam>.004?Math.min(backY-clearance,netSide):backY-clearance;
-    }
-    if(bin.fabric){
-        const {back,front,width,backY,frontY}=bin.netPose;
-        const u=(x-back)/(front-back),v=(z+width)/(2*width);
-        if(u>0&&u<1&&v>0&&v<1){
-            const slope=(frontY-backY)/(front-back);
-            const cloth=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose,bin.id);
-            ceiling=Math.min(ceiling,cloth-clearance*Math.hypot(1,slope)+bow);
-        }
-    }
+        const netSide=backY+(x-seam)*slope-clearance*Math.hypot(1,slope);
+        ceiling=x<seam?backY-clearance:(cloth??netSide);
+        if(x<seam+clearance&&cloth!==null)ceiling=Math.min(backY-clearance,cloth);
+    }else if(cloth!==null)ceiling=cloth;
     // The Orbit turret sweeps across the upper rear corner. The lower
     // transfer shelf beneath it still feeds the shooter.
     if(bin.id==='1690'&&x<.135&&z<.046-(x-.03)*1.6)
@@ -239,10 +249,12 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
         const across=Math.max(0,Math.min(1,(Math.abs(z)+clearance-.225)/.092));
         const frontRail=Math.max(0,Math.min(1,(x-.296)/.062));
         base+=.079*along*across+.037*frontRail;
-        // The blanket bows up in the middle. The top of the polycarbonate
-        // returns at the intake remains solid, even under a full load.
-        const frontPanel=Math.max(0,Math.min(1,(x-.272)/.058));
-        ceiling=Math.min(ceiling,.697-clearance+.10*(1-frontPanel));
+        // Keep the short rigid handoff shoulders, but not an invisible
+        // full-width ceiling over the center of the flexible blanket.
+        if(Math.abs(z)>.205){
+            const frontPanel=Math.max(0,Math.min(1,(x-.272)/.058));
+            ceiling=Math.min(ceiling,.697-clearance+.10*(1-frontPanel));
+        }
     }
     if(bin.mappedFloor)base-=measuredHopperOffset(bin.id,x,z,bin.extension,'depth');
     return [base,bin.rollerBed?ceiling:Math.max(base,ceiling)];
@@ -422,6 +434,11 @@ export function createHopperWorld(R,bin,dt){
                     wall.setEnabled(true);
                     setPanel(wall,1,seam,bin.max[0]+.009,backY,frontY,bin.flex);
                 }else wall.setEnabled(false);
+                continue;
+            }
+            if(sign>0&&bin.fabric&&!raisedLid){
+                const top=Math.max(y1,bin.netPose.backY,bin.netPose.frontY)+bin.flex;
+                setPanel(wall,1,min[0]-.063,max[0]+.063,top,top);
                 continue;
             }
             const {start,end,slope}=bin.cad?panel(bin,sign>0?'roof':'floor'):{start:y1,end:y1,slope:0};

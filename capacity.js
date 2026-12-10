@@ -7,30 +7,32 @@ const references={
     '1706': [['FRS garage estimate','~60 fuel',frs]],
     '5000': [['FRS Icarus 2.0 estimate','~60 fuel',frs]],
     '6328': [['Team net-hopper peak','~75 fuel','https://drive.google.com/file/d/1jdVGivUltPaQ3_wGDXRlkQZBLpTBDL2V/view']],
-    '7769': [['FRS garage estimate','~75 fuel',frs],
+    '7769': [['Team reported hopper peak','~70 fuel','https://www.chiefdelphi.com/t/frc-7769-cad-tech-slides-chunk/521008'],
         ['Team match load','50–60 fuel','https://www.chiefdelphi.com/t/frc-7769-cad-tech-slides-chunk/521008']],
     '9072': [['Team hopper rating','45 fuel','https://www.chiefdelphi.com/t/team-9072-tigerbots-2026-cad-and-code-release/521421']],
 };
 
-// Settled loads after the standard REBUILT pile passes, not an onboard cap.
+// Repeatable sandbox intake runs (up to 96 feed attempts). These are
+// observed loads, not onboard caps or guarantees for other driving patterns.
 const pileLoads={
-    '581': 34,
-    '1114': 28,
-    '1425': 22,
-    '1678': 37,
-    '1690': 27,
-    '1706': 28,
-    '4915': 16,
-    '5000': 15,
-    '6328': 35,
-    '7769': 39,
-    '9072': 14,
+    '581': 45,
+    '1114': 54,
+    '1425': 25,
+    '1678': 46,
+    '1690': 42,
+    '1706': 39,
+    '4915': 20,
+    '5000': 21,
+    '6328': 70,
+    '6800': 59,
+    '7769': 67,
+    '9072': 35,
 };
 
 export function capacityRows(id){
     const load=pileLoads[id];
     return [
-        ...(load===undefined?[]:[['Fuel Lab pile test',load+' fuel']]),
+        ...(load===undefined?[]:[['Fuel Lab intake test',load+' fuel']]),
         ...(references[id]??[])
     ];
 }
