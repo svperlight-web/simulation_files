@@ -1,12 +1,12 @@
 // Keep the version and the static module URLs in step with index.html.
-const cacheName='fuel-lab-offline-67-clearance';
+const cacheName='fuel-lab-offline-68-intake';
 const scope=self.registration.scope;
 const home=new URL('./',scope).href;
 const index=new URL('index.html',scope).href;
 const marker=new URL('offline-complete',scope).href;
 const remoteField='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
 const urls=[
-    'index.html','style.css?v=18','game.js?v=67','three.module.js','rapier.js',
+    'index.html','style.css?v=18','game.js?v=68','three.module.js','rapier.js',
     'fuel-flow.js?v=26','hopper-floor.js?v=2','hopper-net.js?v=4','hub.js?v=3','hub.js?v=2',
     'field-fuel.js?v=2','fort-field.js?v=13','shooters.js?v=18','arena.js?v=27',
     'menu.js?v=47','environments.js?v=12','environments.js?v=13','RoomEnvironment.js','robot.js?v=39','physics.js?v=25','lite-view.js?v=6','free-camera.js?v=1',

@@ -631,6 +631,8 @@ function moveHopperWalls(){
     }
     activeModel.colliderTravel=extension;
 }
+// Roller speed only: preserve pickup reach, route clearance, and physical hopper packing.
+const INTAKE_ROLLER_SCALE=1.15;
 function advanceIntake(pickup,dt){
     const {axis,sign,ball,points}=pickup;
     if(pickup.returning){
@@ -647,11 +649,11 @@ function advanceIntake(pickup,dt){
         return true;
     }
     if(pickup.index<2&&!(pickup.raised&&pickup.index===1)){
-        moveThrough(pickup,points.slice(0,2),dt,5.0);
+        moveThrough(pickup,points.slice(0,2),dt,5.0*INTAKE_ROLLER_SCALE);
         return false;
     }
     const target=points[pickup.index],current=ball.local;
-    const probe=current.clone().lerp(target,Math.min(1,dt*3.85/Math.max(1e-6,target.distanceTo(current))));
+    const probe=current.clone().lerp(target,Math.min(1,dt*3.85*INTAKE_ROLLER_SCALE/Math.max(1e-6,target.distanceTo(current))));
     function passable(from,to){
         const inHopper=pickup.index>(pickup.stagedTransfer?2:1)||
             (!(pickup.stagedTransfer&&pickup.index===1)&&to.distanceToSquared(target)<1e-9);
@@ -918,6 +920,7 @@ function intakeFuel(routes){
     const rotation=quat(body),inverse=rotation.clone().invert(),center=body.translation();
     const chassisVelocity=body.linvel();
     const approach=vec(chassisVelocity.x,chassisVelocity.y,chassisVelocity.z).applyQuaternion(inverse);
+    const moving=Math.hypot(approach.x,approach.z)>.75;
     grid.cells.clear();
     for(const ball of balls)
         if(ball.state==='floor'||ball.state==='flying'&&!(ball.clearance>0))grid.add(ball,ball.body.translation());
@@ -934,8 +937,20 @@ function intakeFuel(routes){
             const entry=vec(p.x-center.x,p.y-center.y,p.z-center.z).applyQuaternion(inverse);
             const ahead=(entry[axis]-mouth[axis])*sign;
             const lateral=entry[across]-mouth[across];
-            if(ahead<-.10||ahead>RADIUS+.025+clamp(approach[axis]*sign,0,5.1)*STEP||Math.abs(lateral)>span*.82||entry.y<.025||entry.y>.19)continue;
-            candidates.push({ball,entry,lateral,distance:Math.abs(ahead)});
+            if(ahead<-.10||entry.y<.025||entry.y>.19)continue;
+            // Sweep forward along the relative motion; keep the same roller width.
+            const reach=RADIUS+.025;
+            let contactLateral=lateral;
+            if(ahead>reach){
+                const v=ball.body.linvel();
+                const relative=vec(v.x,v.y,v.z).applyQuaternion(inverse).sub(approach);
+                const closing=-relative[axis]*sign;
+                const lookahead=STEP*(moving?2.25:1);
+                if(closing<=0||ahead-reach>Math.min(closing,5.1)*lookahead)continue;
+                contactLateral+=relative[across]*(ahead-reach)/closing;
+            }
+            if(Math.abs(contactLateral)>span*.82||Math.abs(lateral)>span*.82+.04)continue;
+            candidates.push({ball,entry,lateral:contactLateral,distance:Math.abs(ahead)});
         }
         candidates.sort((a,b)=>a.distance-b.distance);
         for(const {ball,entry,lateral} of candidates){
@@ -947,7 +962,7 @@ function intakeFuel(routes){
                 lift.x=Math.min(mouth.x-.10,lift.x+travel*.65);
             }
             if(captured.some(other=>!clearsBall(entry,touch,other.ball.local)||
-                !clearsBall(touch,lift,other.ball.local)||other.points.some(p=>!clearsBall(touch,lift,p))))continue;
+                !clearsBall(touch,lift,other.ball.local)||(other.returning??other.points).slice(other.index).some(p=>!clearsBall(touch,lift,p))))continue;
             const lane=axis+':'+sign+':'+Math.round(lift[across]/.06);
             if((activeModel.intakeBlocked.get(lane)??0)>run)continue;
             let reservation=reserveIntake(axis,sign,lift),handoff=lift;
@@ -1144,11 +1159,11 @@ function feed(dt,cmd){
         const rollerDeploy=dual&&/small/i.test(name)?secondaryDeploy:deploy;
         const force=roll?Number(cmd.intake&&rollerDeploy>.35):/flywheel/i.test(name)?spin:Number(firing||cmd.intake);
         if(force&&(!dual||!/intake/i.test(name)||(/small/i.test(name)?secondaryDeploy:deploy)>.55)){
-            const speed=/flywheel/i.test(name)?106:roll?33:17;
+            const speed=/flywheel/i.test(name)?106:roll?33*INTAKE_ROLLER_SCALE:17;
             clocks[name]=((clocks[name]||0)+dt*force*speed)%(Math.PI*2);
         }
     }
-    if(cmd.intake&&(run%2===0||Math.hypot(velocity.x,velocity.z)>2))intakeFuel(currentIntakes());
+    if(cmd.intake&&(run%2===0||Math.hypot(velocity.x,velocity.z)>.75))intakeFuel(currentIntakes());
     for(let i=captured.length-1;i>=0;i--){
         if(advanceIntake(captured[i],dt))captured.splice(i,1);
     }
