@@ -55,7 +55,7 @@ export function createLiteView(){
     function outline(x,z,w,h,color){
         ctx.fillStyle=color;ctx.fillRect(x-w*.5,z-h*.5,w,h);
     }
-    function draw({arena,body,robot,model,balls,deploy,secondaryDeploy,view}){
+    function draw({arena,body,robot,model,balls,deploy,secondaryDeploy,view,freeView}){
         ctx.setTransform(ratio,0,0,ratio,0,0);
         ctx.fillStyle='#111b28';ctx.fillRect(0,0,width,height);
         if(!body||!robot)return;
@@ -73,8 +73,9 @@ export function createLiteView(){
             }).sort((a,b)=>a.y-b.y):[];
         }
         const p=body.translation(),q=robot.wrapper.quaternion;
-        const scale=Math.min(width,height)*[.142,.245,.093][view];
-        ctx.translate(width*.5,height*.5);ctx.scale(scale,scale);ctx.translate(-p.x,-p.z);
+        const center=freeView??p;
+        const scale=Math.min(width,height)*[.142,.245,.093][view]*(freeView?.zoom??1);
+        ctx.translate(width*.5,height*.5);ctx.scale(scale,scale);ctx.translate(-center.x,-center.z);
         if(arena){
             outline(0,0,16.54,8.07,'#354455');
             for(const patch of field)outline(patch.x,patch.z,patch.w,patch.d,patch.color);
@@ -82,9 +83,9 @@ export function createLiteView(){
             const edge=Math.ceil(Math.max(width,height)/scale);
             ctx.strokeStyle='#253c52';ctx.lineWidth=.014;ctx.beginPath();
             for(let i=-edge;i<=edge;i++){
-                const x=Math.floor(p.x)+i,z=Math.floor(p.z)+i;
-                ctx.moveTo(x,p.z-edge);ctx.lineTo(x,p.z+edge);
-                ctx.moveTo(p.x-edge,z);ctx.lineTo(p.x+edge,z);
+                const x=Math.floor(center.x)+i,z=Math.floor(center.z)+i;
+                ctx.moveTo(x,center.z-edge);ctx.lineTo(x,center.z+edge);
+                ctx.moveTo(center.x-edge,z);ctx.lineTo(center.x+edge,z);
             }
             ctx.stroke();
         }

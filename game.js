@@ -1,3 +1,4 @@
+import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=23';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
@@ -10,7 +11,7 @@ import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=36';
-import {createLiteView,liteRobot} from './lite-view.js?v=4';
+import {createLiteView,liteRobot} from './lite-view.js?v=5';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
@@ -39,6 +40,7 @@ function showLiteView(){
     url.searchParams.set('view','3d');
     liteLink.href=url.href;
     $('camera').textContent=['Overview','Close view','Wide view'][driveView];
+    updateCameraHelp();
     resize();
 }
 if(!preferLite){
@@ -179,7 +181,25 @@ addEventListener('keydown',e=>{
     buttons.add(e.code);
 });
 addEventListener('keyup',e=>buttons.delete(e.code));
-$('camera').onclick=()=>{driveView=(driveView+1)%3;$('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];};
+const freeCamera=createFreeCamera({
+    camera,viewport:$('viewport'),isLite:()=>Boolean(lite),canMove:()=>Boolean(body)&&!loading&&!menuOpen(),
+    keyInUse:code=>Object.values(settings.bindings).some(binding=>binding.key===code),
+    panScale:()=>Math.max(1,Math.min(innerWidth,innerHeight)*[.142,.245,.093][driveView])
+});
+function updateCameraHelp(){
+    $('free-camera').setAttribute('aria-pressed',String(freeCamera.active));
+    $('free-camera-help').hidden=!freeCamera.active;
+    $('viewport').classList.toggle('free-camera',freeCamera.active);
+    $('free-camera-help').textContent=lite
+        ? (mobile?'Drag to pan · Pinch to zoom':'Drag or use arrows to pan · Scroll to zoom')
+        : (mobile?'Drag to look · Two fingers to pan or pinch':'Drag to look · Arrows to move · PgUp/PgDn for height · Scroll to dolly');
+}
+$('free-camera').onclick=()=>{if(body&&!loading){freeCamera.toggle(body.translation());updateCameraHelp();}};
+$('camera').onclick=()=>{
+    if(freeCamera.active){freeCamera.toggle(body.translation());updateCameraHelp();}
+    else driveView=(driveView+1)%3;
+    $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];
+};
 $('pause').onclick=togglePause;
 function togglePause(){
     paused=!paused;releaseControls();
@@ -203,7 +223,7 @@ for(const key of document.querySelectorAll('[data-touch]')){
         if(e.type==='pointercancel'&&key.dataset.touch==='shoot')touchShot=null;
     };
 }
-function releaseControls(){buttons.clear();touches.clear();touchShot=null;}
+function releaseControls(){buttons.clear();touches.clear();touchShot=null;freeCamera.clear();}
 addEventListener('blur',releaseControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
 $('main-menu').addEventListener('close',releaseControls);
@@ -1349,6 +1369,8 @@ const manualPhysics=verify&&query.has('manual');
 let lastLaunch=null,peakParallel=0;
 const testExits=[];
 if(verify){
+    inspection.cameraPose=()=>({free:freeCamera.active,position:camera.position.toArray(),
+        rotation:camera.quaternion.toArray(),map:lite&&freeCamera.map?{...freeCamera.map}:null});
     inspection.reset=()=>setup(activeModel.row);
     inspection.input=control;
     inspection.trimmed=()=>robot.trimmedTriangles;
@@ -1506,15 +1528,24 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
-        const desired=focus.clone().add(viewOffset());
-        camera.position.lerp(desired,1-Math.exp(-5*dt));
-        camAt.copy(focus);
-        if(!lite&&driveView<2){const ahead=vec(1,0,0).applyQuaternion(quat(body));ahead.y=0;camAt.addScaledVector(ahead,driveView===0?1.05:.65);}
-        ground.position.set(Math.floor(p.x),0,Math.floor(p.z));
+        if(freeCamera.active){
+            if(menuOpen())freeCamera.clear();
+            freeCamera.update(dt,camAt,p);
+        }else{
+            const desired=focus.clone().add(viewOffset());
+            camera.position.lerp(desired,1-Math.exp(-5*dt));
+            camAt.copy(focus);
+            if(!lite&&driveView<2){
+                const ahead=vec(1,0,0).applyQuaternion(quat(body));ahead.y=0;
+                camAt.addScaledVector(ahead,driveView===0?1.05:.65);
+            }
+            camera.lookAt(camAt);
+        }
+        const groundCenter=freeCamera.active&&!lite&&mode==='sandbox'?camera.position:p;
+        ground.position.set(Math.floor(groundCenter.x),0,Math.floor(groundCenter.z));
         sun.target.position.set(p.x,0,p.z);
         const lightOffset=sun.userData.offset??[-5,12,6];
         sun.position.set(p.x+lightOffset[0],lightOffset[1],p.z+lightOffset[2]);
-        camera.lookAt(camAt);
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
     let fuelMoved=false;
@@ -1552,7 +1583,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
             }else goodSince=0;
         }
     }
-    if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView});
+    if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});
     else {environments.update(dt,camera);renderer.render(scene,camera);}
     reportPerf(now);
 });

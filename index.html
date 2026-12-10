@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=17">
+<link rel="stylesheet" href="./style.css?v=18">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -12,8 +12,10 @@
  <button id="open-menu">Menu</button><span id="active-robot"></span>
  <button id="reset">Reset sandbox</button>
  <button id="camera">Chase camera</button>
+ <button id="free-camera" aria-pressed="false" aria-describedby="free-camera-help">Free camera</button>
  <button id="pause">Pause</button>
  <button id="perf-toggle" aria-pressed="false" aria-controls="perf-panel">Performance</button>
+ <p id="free-camera-help" hidden></p>
 </aside>
 <pre id="perf-panel" hidden style="position:fixed;top:92px;right:10px;z-index:3;max-width:calc(100vw - 20px);padding:10px 12px;margin:0;background:#07151aeb;border:1px solid #496a70;border-radius:8px;color:#c9f5e4;font:11px/1.65 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none"></pre>
 <div id="status" role="status">Loading the sandbox and robot…</div>
@@ -61,5 +63,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=63"></script>
+<script type="module" src="./game.js?v=64"></script>
 </html>

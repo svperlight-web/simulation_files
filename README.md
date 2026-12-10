@@ -4,6 +4,8 @@
 
 Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
 
+Use **Free camera** to look around while the robot still drives normally. Drag to look, use arrow keys to fly (Alt + arrows if you bound the arrows to driving), and use Page Up/Down or scroll for height and distance. On touchscreens, drag to look; use two fingers to pan or pinch. The lightweight view pans and zooms from above. Tap **Free camera** again, or choose a follow camera, to go back.
+
 For offline play, open **Menu → Settings → Save for offline play** while connected and wait for the confirmation. Reopen the same link on that browser and device. The download includes every robot and the REBUILT field. Saved copies refresh when the browser reconnects and keep the last complete version until the new download finishes. A browser can remove its offline data when storage runs low.
 
 GitHub Pages publishes automatically when changes reach the [playable repository’s main branch](https://github.com/svperlight-web/fuel-lab/tree/main). The [source repository](https://github.com/svperlight-web/simulation_files) receives the same release.

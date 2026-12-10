@@ -77,3 +77,9 @@ body>header{left:auto;right:16px;transform:none;min-width:0;text-align:left}
 .field-preview figcaption{display:flex;justify-content:space-between;gap:.4rem;margin-top:.55rem;color:#96a6be;font-size:clamp(.48rem,1.4vw,.66rem);font-weight:700;letter-spacing:.07em}
 #robot-spec{background:#1d2633;border-color:#3a455b}
 @media(max-width:600px){.practice-layout{grid-template-columns:1fr}.field-preview{max-width:360px;width:100%;justify-self:center}}
+
+/* Free view uses a different input surface from the driving buttons. */
+#free-camera[aria-pressed=true]{color:#102d37;background:var(--accent);border-color:var(--accent)}
+#free-camera-help{grid-column:1/-1;max-width:250px;margin:0;padding:3px 1px 0;color:#c8dee8;font-size:11px;line-height:1.4}
+#viewport.free-camera,#viewport.free-camera canvas{touch-action:none;cursor:grab}
+#viewport.free-camera:active,#viewport.free-camera:active canvas{cursor:grabbing}
