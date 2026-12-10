@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 import {fabricHeight} from './hopper-net.js?v=1';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=18';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=20';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -190,13 +190,14 @@ export async function loadRobot(row) {
     const hoodOrigin=hood?wrapper.worldToLocal(hood.node.getWorldPosition(new T.Vector3())):null;
     const hoodParent=hood?.node.parent.getWorldQuaternion(new T.Quaternion());
     const hoodParentInverse=hoodParent?.clone().invert();
-    const hoodReference=hood?new T.Quaternion().fromArray(hood.sampler.evaluate(74/30)).invert():null;
+    const hoodDuration=row.id==='6800'?1.8:74/30;
+    const hoodReference=hood?new T.Quaternion().fromArray(hood.sampler.evaluate(hoodDuration)).invert():null;
     const hoodDelta=new T.Quaternion();
     const active=row.deploy/30-1/30;
     return {wrapper,tracks,row,trimmedTriangles,turretPivots,hoodOrigin,
         hoodRotation(spin){
             if(!hood)return null;
-            return hoodDelta.fromArray(hood.sampler.evaluate(74/30*spin))
+            return hoodDelta.fromArray(hood.sampler.evaluate(hoodDuration*spin))
                 .multiply(hoodReference).premultiply(hoodParent)
                 .multiply(hoodParentInverse);
         },
@@ -208,9 +209,9 @@ export async function loadRobot(row) {
                     if(row.id==='5000'&&/small/i.test(t.node.name))sample=72/30*secondaryDeploy;
                     else sample=active*deploy;
                     break;
-                case 'hopper': sample=active*Math.max(hopper,deploy);break;
+                case 'hopper': sample=active*(row.id==='6800'?deploy:Math.max(hopper,deploy));break;
                 case 'spin': break;
-                case 'hood': sample=(74/30)*spin;break;
+                case 'hood': sample=hoodDuration*spin;break;
             }
             const values=t.sampler?.evaluate(sample);
             if(t.prop==='morphTargetInfluences'){

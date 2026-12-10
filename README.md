@@ -55,3 +55,7 @@ The browser drove each robot through the same staged fuel piles, turned with the
 | 9072 · Asura | 14 | 14 | 45 team |
 
 [FRS REBUILT garage](https://rebuilt.frsim.com/) · [Darwin technical binder](https://drive.google.com/file/d/1jdVGivUltPaQ3_wGDXRlkQZBLpTBDL2V/view) · [CHUNK team release](https://www.chiefdelphi.com/t/frc-7769-cad-tech-slides-chunk/521008) · [Asura team release](https://www.chiefdelphi.com/t/team-9072-tigerbots-2026-cad-and-code-release/521421)
+
+### 6800 Downpour
+
+Downpour pairs a folding intake with a sliding hopper and adjustable shooter hood. The browser model is adapted from [Valor 6800’s published Downpour CAD](https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715). Mechanism timing and shot tuning are simulator estimates; this version scores in one direction and omits the climber.

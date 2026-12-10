@@ -18,6 +18,7 @@ const hoppers={
     '4915': [[-.09,.162,-.29],[.30,.46,.29]],
     '5000': [[-.21,.155,-.29],[.22,.436,.29]],
     '6328': [[-.15,.15,-.29],[.29,.468,.29]],
+    '6800': [[-.145,.249,-.307],[.407,.495,.307]],
     '7769': [[-.158,.207,-.318],[.294,.488,.318]],
     '9072': [[.059,.176,-.338],[.30,.54,.338]],
 };
@@ -147,7 +148,7 @@ function fabricClearance(bin,x,z,clearance){
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
     const cad=cadHoppers[id];
-    if(!cad)return {min,max:max.slice(),travel:0,net:false,flex:0};
+    if(!cad)return {min,max:max.slice(),travel:id==='6800'?.235:0,net:false,flex:0};
     const bed=rollerBeds[id];
     const mappedFloor=!bed&&hasMeasuredHopperFloor(id);
     return {id,mappedFloor,rollerBed:bed,min:[min[0],Math.min(...cad.floor.flat(),...(bed??[]).map(([,y])=>y)),-cad.width],
@@ -287,6 +288,7 @@ const intakes={
     '4915': [[.55,.078,0],[.474,.152,0],[.329,.239,0]],
     '5000': [[0,.078,-.655],[0,.138,-.559],[0,.213,-.36]],
     '6328': [[.68,.078,0],[.59,.112,0],[.397,.244,0]],
+    '6800': [[.655,.078,0],[.585,.132,0],[.359,.273,0]],
     '7769': [[.64,.078,0],[.561,.125,0],[.379,.245,0]],
     '9072': [[.617,.078,0],[.531,.133,0],[.291,.310,0]],
 };

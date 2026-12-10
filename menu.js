@@ -1,5 +1,5 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=24';
-import {shooterProfile} from './shooters.js?v=16';
+import {shooterProfile} from './shooters.js?v=17';
 import {capacityRows} from './capacity.js?v=1';
 import {chooseMap} from './environments.js?v=12';
 const rows=[

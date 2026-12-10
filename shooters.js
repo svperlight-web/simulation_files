@@ -10,6 +10,7 @@ const profiles={
     '4915': ['Single turret',   6, .78, -.135,.579,.041, [0]],
     '5000': ['Single turret',   6, .79,  .064,.577,-.008,   [0]],
     '6328': ['Wide drum',      24, .47, -.235,.572,.00078,   [-.1794,0,.1794]],
+    '6800': ['Wide roller (preview)', 12, .45, -.342,.595,0, [-.225,-.075,.075,.225]],
     '7769': ['Wide dumper',    20, .43, -.194,.553,0,       [-.1155,.1155]],
     '9072': ['Twin turrets',   10, .78, -.211,.48, 0,   [-.19,.19]],
 };
@@ -24,6 +25,7 @@ const references={
     '4915': ['Tuning estimate','https://www.youtube.com/watch?v=c2czZJM7ifA'],
     '5000': ['Team measured 4–8','https://www.chiefdelphi.com/t/frc-5000-hammerheads-2026-build-thread-open-alliance/507502?page=15'],
     '6328': ['Team technical binder','https://drive.google.com/file/d/1jdVGivUltPaQ3_wGDXRlkQZBLpTBDL2V/view?usp=sharing'],
+    '6800': ['Provisional sim tuning; not a team measurement','https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715'],
     '7769': ['Tuning estimate','https://www.youtube.com/watch?v=2F4Y1YDxtiQ'],
     '9072': ['Team reported','https://www.chiefdelphi.com/t/team-9072-tigerbots-2026-cad-and-code-release/521421'],
 };
@@ -46,6 +48,7 @@ const feederLandmarks={
     '4915': [[.120,.264,.120],[-.135,.355,.147],[-.135,.474,.127]],
     '5000': [[.127,.232,0],[-.038,.312,-.008],[-.021,.423,-.008],[.027,.520,-.008]],
     '6328': [[.078,.247,0],[-.069,.288,0],[-.179,.334,0],[-.195,.516,0]],
+    '6800': [[.055,.259,0],[-.104,.276,0],[-.230,.405,0],[-.270,.548,0]],
     '7769': [[.125,.263,0],[-.054,.283,0],[-.084,.273,0],[-.134,.273,0],[-.184,.323,0]],
     '9072': [[.10,.20,0],[-.015,.275,0],[-.111,.35,0]],
 };

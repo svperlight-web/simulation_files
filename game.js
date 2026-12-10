@@ -1,15 +1,15 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=18';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=20';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
-import {fuelChannel,shooterProfile} from './shooters.js?v=16';
+import {fuelChannel,shooterProfile} from './shooters.js?v=17';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=44';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=45';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=33';
 import {createLiteView,liteRobot} from './lite-view.js?v=1';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
@@ -589,9 +589,10 @@ function releaseIntoHopper(pickup,velocity){
 }
 function moveHopperWalls(){
     const {bin,row,hopperTravel,stowedWall}=activeModel;
-    bin.pose=Math.max(deploy,extend);
-    bin.netPose=hopperNetPose(row.id,bin.pose);
-    bin.extension=bin.netPose.extension;
+    bin.pose=row.id==='6800'?deploy:Math.max(deploy,extend);
+    if(bin.net)bin.netPose=hopperNetPose(row.id,bin.pose);
+    const travelPhase=clamp((bin.pose*2-.35)/1.45,0,1);
+    bin.extension=row.id==='6800'?travelPhase*travelPhase*(3-2*travelPhase):bin.netPose.extension;
     const extension=hopperTravel*bin.extension;
     bin.max[0]=stowedWall+extension;
     if(Math.abs(extension-activeModel.colliderTravel)<.001)return;
@@ -1329,6 +1330,31 @@ if(verify){
     inspection.reset=()=>setup(activeModel.row);
     inspection.input=control;
     inspection.trimmed=()=>robot.trimmedTriangles;
+    inspection.mechanismPose=()=>{
+        robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,
+            aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
+        return Object.fromEntries(robot.tracks.filter(t=>t.mode==='hopper'||t.mode==='hood')
+            .map(t=>[t.mode,t.node[t.prop].toArray()]));
+    };
+    inspection.downpourIntakeMaxX=()=>{
+        if(robot.row.id!=='6800')return null;
+        inspection.mechanismPose();
+        robot.wrapper.updateWorldMatrix(true,true);
+        const inv=robot.wrapper.matrixWorld.clone().invert(), transform=new T.Matrix4();
+        const point=vec();
+        const rig=robot.tracks.find(t=>t.mode==='deploy').node;
+        let front=-Infinity;
+        rig.traverse(o=>{
+            if(!o.isMesh)return;
+            const position=o.geometry.attributes.position;
+            transform.multiplyMatrices(inv,o.matrixWorld);
+            for(let i=0;i<position.count;i++){
+                point.fromBufferAttribute(position,i).applyMatrix4(transform);
+                front=Math.max(front,point.x);
+            }
+        });
+        return front;
+    };
     inspection.rollerTracks=()=>robot.tracks.filter(t=>t.axis).map(t=>t.node.name);
     inspection.setMode=setMode;
     inspection.fuelCount=()=>({total:balls.length,staged:balls.filter(ball=>ball.staged).length});
@@ -1507,7 +1533,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     else {environments.update(dt,camera);renderer.render(scene,camera);}
     reportPerf(now);
 });
-const roster=await (await fetch('./fleet.json?v=14')).json();
+const roster=await (await fetch('./fleet.json?v=16')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
 initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode});
 await selectRobot(initial);
