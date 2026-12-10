@@ -1,5 +1,5 @@
 import {createFreeCamera} from './free-camera.js?v=1';
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=23';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=24';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
@@ -10,7 +10,7 @@ import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=36';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=37';
 import {createLiteView,liteRobot} from './lite-view.js?v=5';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
@@ -1003,6 +1003,92 @@ function shooterRoute(channel,hoodRotation){
         return pivot?next.sub(pivot).applyAxisAngle(up,yaw).add(pivot):next;
     });
 }
+function feederClearance(from,to,selected){
+    // Foam resting against foam can compress slightly under the rollers.
+    // Reject a path that overlaps the waiting pile beyond this allowance.
+    const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+    const l=dx*dx+dy*dy+dz*dz,tolerance=FUEL_DIAMETER-.009;
+    const clear=other=>{
+        if(other===selected)return true;
+        const x=other.local.x-from.x,y=other.local.y-from.y,z=other.local.z-from.z;
+        const t=l?clamp((x*dx+y*dy+z*dz)/l,0,1):0;
+        if(t===0)return true;
+        return (x-t*dx)**2+(y-t*dy)**2+(z-t*dz)**2>=tolerance*tolerance;
+    };
+    return stored.every(clear)&&arrows.every(({ball})=>clear(ball));
+}
+function feederPocket(channel,ball){
+    const bin=activeModel.bin,{min,max}=bin;
+    const lane=channel.points[0],approach=ball.local;
+    const radius=RADIUS+.002;
+    const clip=(n,a,b)=>clamp(n,a+radius,b-radius);
+    // Match the bowl to the intake side of each CAD transfer nipple.
+    // Allow a ball to roll straight into the closest mouth, not across an
+    // imaginary horizontal plane outside the physical hopper.
+    const target=vec(clip(lane.x,min[0],max[0]),approach.y,clip(lane.z,min[2],max[2]));
+    const projected=(x,z)=>{
+        const [floor,roof]=hopperHeights(bin,x,radius,z);
+        if(floor>roof)return null;
+        return vec(x,clamp(lane.y,floor+.001,Math.max(floor+.001,roof)),z);
+    };
+    const start=projected(target.x,target.z);
+    if(!start)return null;
+    const way=[];
+    const n=Math.max(1,Math.ceil(approach.distanceTo(start)/.045));
+    let previous=approach;
+    for(let k=1;k<=n;k++){
+        const t=k/n,x=approach.x+(start.x-approach.x)*t,z=approach.z+(start.z-approach.z)*t;
+        const next=projected(x,z);
+        if(!next)return null;
+        const [floor,roof]=hopperHeights(bin,x,radius,z);
+        next.y=clamp(approach.y+(start.y-approach.y)*t,floor,roof);
+        if(!feederClearance(previous,next,ball))return null;
+        way.push(next);previous=next;
+    }
+    // Existing CAD-guided lower transfer cannot be reached if another
+    // ball is occupying the passage.
+    return feederClearance(previous,lane,ball)?way:null;
+}
+function exposedFeederPocket(channel,ball){
+    const bin=activeModel.bin,{min,max}=bin,p=ball.local;
+    // The ball on an exposed roller row can leave that row before it is
+    // funneled sideways into a chute. Keep its lateral offset until the lip.
+    const sign=channel.points[1].x>(min[0]+max[0])/2?1:-1;
+    const boundary=sign>0?max[0]:min[0],radius=RADIUS+.003;
+    const target=vec(boundary,p.y,p.z);
+    if(!feederClearance(p,target,ball))return null;
+    const lipX=boundary-sign*radius;
+    const route=[];
+    const steps=Math.max(1,Math.ceil(Math.abs(lipX-p.x)/.049));
+    let from=p;
+    for(let i=1;i<=steps;i++){
+        const x=p.x+(lipX-p.x)*i/steps;
+        const [floor,roof]=hopperHeights(bin,x,radius,p.z);
+        if(floor>roof)return null;
+        const point=vec(x,clamp(p.y,floor,roof),p.z);
+        if(!feederClearance(from,point,ball))return null;
+        route.push(point);from=point;
+    }
+    route.push(vec(boundary,from.y,p.z));
+    return route;
+}
+function advanceShotGuide(guide,points,dt,speed){
+    // Keep progress in the physical segment so the fuel follows a moving
+    // turret or hood instead of chasing an opening across its sidewall.
+    let budget=dt*speed;
+    while(guide.index<points.length){
+        const a=points[guide.index-1],b=points[guide.index];
+        const span=Math.max(1e-7,a.distanceTo(b));
+        const t=guide.segmentProgress??0,left=span*(1-t);
+        if(budget<left){
+            guide.segmentProgress=t+budget/span;
+            guide.ball.local.copy(a).lerp(b,guide.segmentProgress);
+            return false;
+        }
+        guide.ball.local.copy(b);guide.index++;guide.segmentProgress=0;budget-=left;
+    }
+    return true;
+}
 function feed(dt,cmd){
     const turreted=activeModel.shooter.type.includes('turret');
     const hoodRotation=robot.row.id===activeModel.row.id?robot.hoodRotation(spin):null;
@@ -1077,7 +1163,7 @@ function feed(dt,cmd){
     let lane=laneOrder[cursor];
     const laneClear=index=>{
         const entrance=activeModel.channels[index].points[0];
-        return arrows.every(arrow=>arrow.index>=1&&
+        return arrows.every(arrow=>!arrow.approach&&arrow.index>=1&&
             arrow.ball.local.distanceToSquared(entrance)>=clearanceSquared);
     };
     for(let i=0;i<laneCount&&!laneClear(lane);i++){
@@ -1088,41 +1174,49 @@ function feed(dt,cmd){
     if(canRelease&&spin>.84&&stored.length&&lastFire<=0&&feederClear){
         const channel=activeModel.channels[lane];
         const inlet=channel.points[0];
-        const {min,max}=activeModel.bin;
-        // Prefer the exposed side of the pile. The clear segment takes the
-        // ball out of its cell before it enters the dedicated shooter path.
-        const fromPositive=channel.points[1].x>(min[0]+max[0])/2;
-        const edge=fromPositive?max[0]:min[0];
         const ordered=stored.slice().sort((a,b)=>
-            (fromPositive?-1:1)*(a.local.x-b.local.x)||
-            a.local.distanceToSquared(inlet)-b.local.distanceToSquared(inlet)+.32*(a.local.y-b.local.y));
-        const ball=ordered.find(item=>hasClearance(item.local,vec(edge,item.local.y,item.local.z),item));
-        if(ball){
-            const entry=vec(edge,ball.local.y,ball.local.z);
+            a.local.distanceToSquared(inlet)-b.local.distanceToSquared(inlet)+.20*(a.local.y-b.local.y));
+        let candidate=null;
+        for(const ball of ordered){
+            const approach=feederPocket(channel,ball);
+            if(approach){candidate={ball,approach};break;}
+        }
+        if(!candidate){
+            for(const ball of ordered){
+                const approach=exposedFeederPocket(channel,ball);
+                if(approach){candidate={ball,approach};break;}
+            }
+        }
+        if(candidate){
+            const {ball,approach}=candidate,entry=approach.at(-1);
             lastFire=1/shooter.bps;
             nextLane=cursor+1;
             stored.splice(stored.indexOf(ball),1);
             activeModel.hopperWorld.remove(ball,stored.length===0);
             ball.state='feeding';
-            arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
+            arrows.push({ball,index:1,lane,entry,approach,approachIndex:0,segmentProgress:0,
+                feedSpeed:.88+.24*((Math.imul(shots+lane+3,0x45d9f3b)>>>12)&255)/255});
         }
     }
     if(verify)peakParallel=Math.max(peakParallel,arrows.length);
     const currentHood=hoodRotation?robot.hoodRotation(spin):null;
     const ready=[];
-    const guideClear=(point,index)=>arrows.slice(0,index).every(({ball})=>
-        point.distanceToSquared(ball.local)>=clearanceSquared);
+    const guideClear=(point,index,from=point)=>arrows.slice(0,index).every(({ball})=>
+        clearsBall(from,point,ball.local,true));
     for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
         const channel=activeModel.channels[a.lane];
         const {pivot,yaw,forward}=channel;
-        const points=[a.entry,...shooterRoute(channel,currentHood)];
-        // Once loaded into a turret its fuel rotates with the mechanism.
-        // Otherwise a turn cuts a straight diagonal through the side plate.
-        if(pivot&&a.index>=4&&a.index<points.length-1){
-            ball.local.sub(pivot).applyAxisAngle(up,wrap(yaw-a.yaw)).add(pivot);
+        if(a.approach){
+            const g={ball,index:a.approachIndex};
+            const previous=ball.local.clone();
+            const arrived=canRelease&&moveThrough(g,a.approach,dt,3.7*a.feedSpeed);
+            if(!guideClear(ball.local,i,previous)){ball.local.copy(previous);continue;}
+            a.approachIndex=g.index;
+            if(arrived)a.approach=null;
+            if(!arrived)continue;
         }
-        a.yaw=yaw;
+        const points=[a.entry,...shooterRoute(channel,currentHood)];
         const throat=points.at(-2),opening=points.at(-1);
         // Rebuild the fuel center from its position in the bore every tick.
         // The whole segment moves with the turret and hood between ticks.
@@ -1133,10 +1227,10 @@ function feed(dt,cmd){
         }
         const liftSpeed=turreted?4.5:downpour?6.2+spin:7.9;
         if(a.index<points.length-1){
-            const previous=ball.local.clone(),index=a.index;
-            const atThroat=moveThrough(a,points.slice(0,-1),dt,liftSpeed);
-            if(!guideClear(ball.local,i)){
-                ball.local.copy(previous);a.index=index;
+            const previous=ball.local.clone(),index=a.index,progress=a.segmentProgress;
+            const atThroat=advanceShotGuide(a,points.slice(0,-1),dt,liftSpeed*a.feedSpeed);
+            if(!guideClear(ball.local,i,previous)){
+                ball.local.copy(previous);a.index=index;a.segmentProgress=progress;
                 continue;
             }
             if(!atThroat)continue;
@@ -1287,8 +1381,14 @@ function tick(cmd){
         let roller=null;
         if(cmd.shoot||cmd.pass){
             const {min,max}=activeModel.bin;
-            const inlet=activeModel.channels[0].points[1];
-            roller=vec(Math.sign(inlet.x-(min[0]+max[0])/2)*1.1,0,0);
+            const lane=activeModel.channels[activeModel.laneOrder[nextLane%activeModel.channels.length]];
+            const inlet=lane.points[activeModel.row.id==='5000'?0:1];
+            const sign=Math.sign(inlet.x-(min[0]+max[0])/2);
+            // Icarus feeds a single forward throat. Asura's two throats
+            // need a gentle cross-bed nudge into the currently open lane.
+            roller=vec(sign*(activeModel.row.id==='9072'?2.7:1.1),0,
+                activeModel.row.id==='9072'?Math.sign(inlet.z)*.72+.38*Math.sin(elapsed*14):
+                activeModel.row.id==='5000'?.33*Math.sin(elapsed*13):0);
         }else if(cmd.intake){
             roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):
                 activeModel.bin.cad?vec(captured.length?-3.6:-2.2,0,.55*Math.sin(elapsed*17)):

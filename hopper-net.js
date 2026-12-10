@@ -28,7 +28,7 @@ export function stepHopperFabric(fabric,pose,contacts,dt){
     const {height,velocity,force}=fabric;
     if(!contacts.length&&!fabric.peak)return;
     const span=pose.front-pose.back,width=pose.width*2;
-    const radius=.105;
+    const radius=.124;
     force.fill(0);
     for(const {x,z,pressure} of contacts){
         const u=(x-pose.back)*lastU/span,v=(z+pose.width)*lastV/width;

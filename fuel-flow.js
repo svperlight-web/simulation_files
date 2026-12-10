@@ -1,5 +1,5 @@
 import {asuraSideClearance,hasMeasuredHopperFloor,measuredHopperOffset} from './hopper-floor.js?v=2';
-import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=1';
+import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=2';
 import {RADIUS} from './physics.js?v=24';
 
 export const FUEL_DIAMETER=2*RADIUS;
@@ -32,12 +32,19 @@ const cadHoppers={
     '1690': {front:[.294,.603],floor:[[.219,.233],[.219,.246]],roof:[[.548,.545],[.551,.482]],width:.334},
     '1706': {front:[.308,.613],floor:[[.197,.201],[.197,.201]],roof:[[.517,.515],[.517,.515]],width:.347},
     '6328': {front:[.338,.647],floor:[[.15,.229],[.15,.229]],roof:[[.553,.509],[.553,.509]],width:.322},
+    '6800': {front:[.407,.642],floor:[[.141,.249],[.141,.249]],roof:[[.518,.519],[.518,.519]],width:.307,fineIntake:true},
     '7769': {front:[.304,.603],floor:[[.217,.205],[.215,.178]],roof:[[.549,.523],[.549,.490]],width:.330,fineIntake:true},
     '9072': {front:[.249,.503],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.342,fineIntake:true}
 };
 // Sections through the deployed CAD roller beds. The values are support
 // surfaces after allowing for a fuel sphere's radius, in chassis meters.
 const rollerBeds={
+    // Valor's measured roller tops: the bed drops toward the rear feeder.
+    '6800': [
+        [-.145,.154], [-.078,.145],[-.030,.142],[.027,.163],
+        [.084,.184],[.142,.205],[.198,.226],[.255,.238],
+        [.313,.249],[.407,.248],[.642,.244]
+    ],
     '1690': [
         [-.045,.194], [.08,.155], [.18,.160], [.27,.177],
         [.32,.181], [.36,.167], [.40,.228], [.48,.304], [.603,.329]
@@ -60,12 +67,12 @@ function proceduralRollerBed(bin,x,z){
     const across=Math.abs(z);
     const side=bin.id==='9072'?
         Math.min(.14,Math.max(0,across-.105)*1.04)*Math.max(0,Math.min(1,(.42-x)/.12)):
-        Math.min(.09,Math.max(0,across-.215)*.95);
+        bin.id==='6800'?0:Math.min(.09,Math.max(0,across-.215)*.95);
     const turret=bin.id==='1690'?
         Math.min(.10,Math.max(0,.02-z)*.55)*Math.max(0,Math.min(1,(.23-x)/.13)):0;
     const open=lerp(y0,y1,Math.max(0,Math.min(1,(x-x0)/(x1-x0))))+side+turret;
     const t=bin.extension;
-    if(t===1)return open;
+    if(t===1||bin.id==='6800')return open;
     const [front,rear]=bin.cad.floor;
     const start=lerp(front[0],rear[0],t),end=lerp(front[1],rear[1],t);
     const baseline=start+(end-start)*(x-bin.min[0])/(bin.max[0]-bin.min[0]);
@@ -160,8 +167,6 @@ function fabricClearance(bin,x,z,clearance){
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
     const cad=cadHoppers[id];
-    if(id==='6800')return {id,min:[...min],max:max.slice(),travel:.235,net:true,
-        netPose:hopperNetPose(id,0),fabric:createHopperFabric(),pose:0,extension:0,flex:0};
     if(!cad)return {min,max:max.slice(),travel:0,net:false,flex:0};
     const bed=rollerBeds[id];
     const mappedFloor=!bed&&hasMeasuredHopperFloor(id);
@@ -186,9 +191,9 @@ function raisedRoof(bin){
 }
 export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
     const bow=allowFlex?fabricClearance(bin,x,z,clearance):0;
-    if(!bin.cad&&bin.id!=='6800')return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
-    const roof=bin.cad?panel(bin,'roof'):{start:bin.max[1],slope:0},dx=x-bin.min[0];
-    const room=bin.cad?measuredHopperOffset(bin.id,x,z,bin.extension,'headroom'):0;
+    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
+    const roof=panel(bin,'roof'),dx=x-bin.min[0];
+    const room=measuredHopperOffset(bin.id,x,z,bin.extension,'headroom');
     let ceiling=roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)+bow+room;
     if(bin.cad?.raisedRear){
         const {seam,backY,slope}=raisedRoof(bin);
@@ -204,7 +209,6 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
             ceiling=Math.min(ceiling,cloth-clearance*Math.hypot(1,slope)+bow);
         }
     }
-    if(!bin.cad)return [bin.min[1]+clearance,ceiling];
     // The Orbit turret sweeps across the upper rear corner. The lower
     // transfer shelf beneath it still feeds the shooter.
     if(bin.id==='1690'&&x<.135&&z<.046-(x-.03)*1.6)
@@ -452,17 +456,25 @@ export function createHopperWorld(R,bin,dt){
             if(bin.fabric){
                 contacts.length=0;
                 const {back,front,width,backY,frontY}=bin.netPose;
-                for(const {local,hopperBody} of balls){
+                const press=(local,vy=0,strength=1)=>{
                     const {x,y,z}=local;
-                    if(x<=back||x>=front||Math.abs(z)>=width)continue;
+                    if(x<=back||x>=front||Math.abs(z)>=width)return;
                     const u=(x-back)/(front-back),v=(z+width)/(2*width);
                     const fabricY=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose,bin.id);
-                    const rise=Math.min(.024,Math.max(0,hopperBody.linvel().y)*dt*3);
-                    // Load follows the visible slack fabric. A ball moving
-                    // into the mesh pushes it up before it reaches the straps.
-                    const reach=y+RADIUS+rise-fabricY;
-                    const pressure=Math.min(1,Math.max(0,(reach+.012)/.035));
+                    const rise=Math.min(.024,Math.max(0,vy)*dt*3);
+                    const contactY=fabricY+fabricHeight(bin.fabric,u,v);
+                    const reach=y+RADIUS+rise-contactY;
+                    const pressure=Math.min(1,Math.max(0,(reach+.021)/.041))*strength;
                     if(pressure>0)contacts.push({x,z,pressure});
+                };
+                for(const {local,hopperBody} of balls)press(local,hopperBody.linvel().y);
+                // A fuel touching the cloth while still held by the intake
+                // also loads that patch. Nothing adds volume without contact.
+                for(const {ball,handoffVelocity} of intakes)press(ball.local,handoffVelocity?.y??0);
+                if(intakeContact){
+                    for(const {local} of balls){
+                        if(local.distanceToSquared(intakeContact.lift)<.29**2)press(local,.36,.45);
+                    }
                 }
                 stepHopperFabric(bin.fabric,bin.netPose,contacts,dt);
                 bin.flex=bin.fabric.peak;
