@@ -1,6 +1,29 @@
 import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 
+// Local map import is optional; a repository-hosted GLB takes precedence on fresh devices.
+let selectedIsland=null;
+function islandDB(){
+ return new Promise((resolve,reject)=>{const r=indexedDB.open('fuel-lab-custom-maps',1);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+}
+async function saveIsland(file){
+ const bytes=await file.arrayBuffer();
+ if(bytes.byteLength<20||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw Error('Select a valid GLB file.');
+ selectedIsland=bytes;
+ try{const db=await islandDB();await new Promise((resolve,reject)=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').put(bytes,'beach');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();}catch(e){console.warn('Map available for this session only',e);}
+}
+async function loadIslandModel(){
+ if(!selectedIsland){try{const db=await islandDB();selectedIsland=await new Promise((resolve,reject)=>{const r=db.transaction('maps').objectStore('maps').get('beach');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();}catch(e){}}
+ const loader=new GLTFLoader();
+ if(selectedIsland)return loader.parseAsync(selectedIsland,'');
+ return loader.loadAsync(new URL('./Tropical_Island_Web.glb',import.meta.url).href);
+}
+function disposeIsland(island){
+ const g=new Set(),m=new Set(),t=new Set();
+ island.traverse(o=>{if(o.isMesh){g.add(o.geometry);for(const mat of Array.isArray(o.material)?o.material:[o.material]){m.add(mat);for(const v of Object.values(mat))if(v?.isTexture)t.add(v);}}});
+ g.forEach(x=>x.dispose());m.forEach(x=>x.dispose());t.forEach(x=>x.dispose());
+}
+
 export const maps=[
  {id:'winter',name:'Alpine Frost',desc:'Snowy pines · icy blue haze · falling snow',icon:'❄',colors:['#527f9d','#d8edf5']},
  {id:'beach',name:'Coconut Coast',desc:'Turquoise ocean · palms · golden sand',icon:'☀',colors:['#087eaa','#efd199']}
@@ -34,7 +57,14 @@ export function chooseMap(menu,callback){
   const desc=document.createElement('span');desc.textContent=m.desc;
   b.append(icon,name,desc);b.onclick=()=>{panel.remove();callback(m.id);};grid.append(b);
  }
- panel.append(grid);const back=document.createElement('button');back.textContent='Back';back.onclick=()=>panel.remove();panel.append(back);
+ panel.append(grid);
+ const custom=document.createElement('button');custom.type='button';custom.textContent='Import tropical island (.glb)';
+ const picker=document.createElement('input');picker.type='file';picker.accept='.glb,model/gltf-binary';picker.hidden=true;
+ const note=document.createElement('p');note.textContent='Import your island once on this device, then choose Coconut Coast normally.';
+ custom.onclick=()=>picker.click();
+ picker.onchange=async()=>{const file=picker.files?.[0];if(!file)return;custom.disabled=true;note.textContent='Loading island file…';try{await saveIsland(file);if(panel.isConnected){panel.remove();callback('beach');}}catch(e){note.textContent=e.message||'Could not import island.';custom.disabled=false;}};
+ panel.append(custom,picker,note);
+ const back=document.createElement('button');back.textContent='Back';back.onclick=()=>panel.remove();panel.append(back);
  menu.append(panel);grid.firstChild.focus();
  menu.addEventListener('close',()=>panel.remove(),{once:true});
 }
@@ -501,12 +531,13 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    }
 
    };
-   new GLTFLoader().loadAsync(new URL('./Tropical_Island_Web.glb',import.meta.url).href).then(({scene:island})=>{
+   loadIslandModel().then(({scene:island})=>{
     island.position.set(0,-1.60,-6);
-    island.traverse(o=>{if(o.isMesh){o.receiveShadow=true;o.castShadow=!/Ocean|Terrain|foam/i.test(o.name);o.userData.ownsTextures=true;}});
-    if(group!==target){island.traverse(o=>{if(o.isMesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const k of ['map','normalMap','roughnessMap','metalnessMap'])m[k]?.dispose();m.dispose();}}});return;}
+    island.updateMatrixWorld(true);
+    if(group!==target){disposeIsland(island);return;}
+    island.traverse(o=>{if(o.isMesh){o.receiveShadow=true;o.castShadow=!mobile&&!/Ocean|Terrain|foam/i.test(o.name);o.userData.ownsTextures=true;}});
     target.add(island);
-   }).catch(e=>{console.warn('Island V3 unavailable; retaining original beach',e);fallback();});
+   }).catch(e=>{console.warn('Island unavailable; retaining original beach',e);fallback();});
   }
  }
  function update(dt,camera){
