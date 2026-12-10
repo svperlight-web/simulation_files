@@ -1,5 +1,5 @@
 import {asuraSideClearance,hasMeasuredHopperFloor,measuredHopperOffset} from './hopper-floor.js?v=2';
-import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=2';
+import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=3';
 import {RADIUS} from './physics.js?v=24';
 
 export const FUEL_DIAMETER=2*RADIUS;

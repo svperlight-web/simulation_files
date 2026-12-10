@@ -2,8 +2,8 @@ import {downpourHoodAngle,downpourLaunchReference} from './shooters.js?v=18';
 import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
-import {fabricHeight} from './hopper-net.js?v=2';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=24';
+import {fabricHeight} from './hopper-net.js?v=3';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=25';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;

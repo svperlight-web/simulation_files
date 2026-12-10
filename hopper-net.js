@@ -1,7 +1,8 @@
 // A grid of fabric control points with fixed rail attachments. The same
 // surface drives the rendered strands and the fuel clearance envelope.
 const lastU=12,lastV=10,stride=lastV+1;
-const maxStretch=.09;
+// Net lift above its resting shape. Perimeter knots never move.
+const maxStretch=.185;
 
 export function createHopperFabric(){
     const count=(lastU+1)*stride;
@@ -28,7 +29,7 @@ export function stepHopperFabric(fabric,pose,contacts,dt){
     const {height,velocity,force}=fabric;
     if(!contacts.length&&!fabric.peak)return;
     const span=pose.front-pose.back,width=pose.width*2;
-    const radius=.124;
+    const radius=.148;
     force.fill(0);
     for(const {x,z,pressure} of contacts){
         const u=(x-pose.back)*lastU/span,v=(z+pose.width)*lastV/width;
@@ -36,16 +37,16 @@ export function stepHopperFabric(fabric,pose,contacts,dt){
         for(let i=Math.max(1,Math.ceil(u-nearU));i<=Math.min(lastU-1,Math.floor(u+nearU));i++){
             for(let j=Math.max(1,Math.ceil(v-nearV));j<=Math.min(lastV-1,Math.floor(v+nearV));j++){
                 const d=((i-u)/nearU)**2+((j-v)/nearV)**2;
-                if(d<1)force[i*stride+j]+=pressure*(1-d)**2*54;
+                if(d<1)force[i*stride+j]+=pressure*(1-d)**2*82;
             }
         }
     }
-    const damping=Math.exp(-13*dt);
+    const damping=Math.exp(-12*dt);
     // Use the old heights for all spring forces before advancing any point.
     for(let i=1;i<lastU;i++)for(let j=1;j<lastV;j++){
         const k=i*stride+j,h=height[k];
         const neighbors=height[k-stride]+height[k+stride]+height[k-1]+height[k+1];
-        const acceleration=Math.min(82,force[k])+380*(neighbors-4*h)-275*h;
+        const acceleration=Math.min(130,force[k])+290*(neighbors-4*h)-147*h;
         velocity[k]=(velocity[k]+dt*acceleration)*damping;
     }
     let peak=0;
