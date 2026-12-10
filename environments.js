@@ -2,21 +2,24 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 
 // Local map import is optional; a repository-hosted GLB takes precedence on fresh devices.
-let selectedIsland=null;
+const selectedIslands=new Map();
+const islandFiles={beach:'Tropical_Island_Web.glb',winter:'Ice_Island.glb'};
 function islandDB(){
  return new Promise((resolve,reject)=>{const r=indexedDB.open('fuel-lab-custom-maps',1);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
 }
-async function saveIsland(file){
+async function saveIsland(file,id){
  const bytes=await file.arrayBuffer();
  if(bytes.byteLength<20||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw Error('Select a valid GLB file.');
- selectedIsland=bytes;
- try{const db=await islandDB();await new Promise((resolve,reject)=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').put(bytes,'beach');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();}catch(e){console.warn('Map available for this session only',e);}
+ selectedIslands.set(id,bytes);
+ try{const db=await islandDB();await new Promise((resolve,reject)=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').put(bytes,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();}catch(e){console.warn('Map available for this session only',e);}
 }
-async function loadIslandModel(){
- if(!selectedIsland){try{const db=await islandDB();selectedIsland=await new Promise((resolve,reject)=>{const r=db.transaction('maps').objectStore('maps').get('beach');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();}catch(e){}}
+async function loadIslandModel(id){
  const loader=new GLTFLoader();
- if(selectedIsland)return loader.parseAsync(selectedIsland,'');
- return loader.loadAsync(new URL('./Tropical_Island_Web.glb',import.meta.url).href);
+ // Prefer an explicitly imported local version, then the repository asset.
+ let bytes=selectedIslands.get(id);
+ if(!bytes){try{const db=await islandDB();bytes=await new Promise((resolve,reject)=>{const r=db.transaction('maps').objectStore('maps').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();}catch(e){}}
+ if(bytes)return loader.parseAsync(bytes,'');
+ return loader.loadAsync(new URL('./'+islandFiles[id],import.meta.url).href);
 }
 function disposeIsland(island){
  const g=new Set(),m=new Set(),t=new Set();
@@ -58,12 +61,15 @@ export function chooseMap(menu,callback){
   b.append(icon,name,desc);b.onclick=()=>{panel.remove();callback(m.id);};grid.append(b);
  }
  panel.append(grid);
- const custom=document.createElement('button');custom.type='button';custom.textContent='Import tropical island (.glb)';
- const picker=document.createElement('input');picker.type='file';picker.accept='.glb,model/gltf-binary';picker.hidden=true;
- const note=document.createElement('p');note.textContent='Import your island once on this device, then choose Coconut Coast normally.';
- custom.onclick=()=>picker.click();
- picker.onchange=async()=>{const file=picker.files?.[0];if(!file)return;custom.disabled=true;note.textContent='Loading island file…';try{await saveIsland(file);if(panel.isConnected){panel.remove();callback('beach');}}catch(e){note.textContent=e.message||'Could not import island.';custom.disabled=false;}};
- panel.append(custom,picker,note);
+ const note=document.createElement('p');note.textContent='Optional: import either GLB once on this device.';
+ for(const m of maps){
+  const custom=document.createElement('button');custom.type='button';custom.textContent='Import '+m.name+' (.glb)';
+  const picker=document.createElement('input');picker.type='file';picker.accept='.glb,model/gltf-binary';picker.hidden=true;
+  custom.onclick=()=>picker.click();
+  picker.onchange=async()=>{const file=picker.files?.[0];if(!file)return;custom.disabled=true;note.textContent='Loading '+m.name+'…';try{await saveIsland(file,m.id);if(panel.isConnected){panel.remove();callback(m.id);}}catch(e){note.textContent=e.message||'Could not import map.';custom.disabled=false;}};
+  panel.append(custom,picker);
+ }
+ panel.append(note);
  const back=document.createElement('button');back.textContent='Back';back.onclick=()=>panel.remove();panel.append(back);
  menu.append(panel);grid.firstChild.focus();
  menu.addEventListener('close',()=>panel.remove(),{once:true});
@@ -443,6 +449,8 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
 
    for(const x of [-6,0,6]){const l=new T.SpotLight('#f3f7ff',180,24,.48,.65,2);l.position.set(x,10,0);l.target.position.set(x,0,0);group.add(l,l.target);}
   }else if(id==='winter'){
+   const target=group;
+   const fallback=()=>{if(group!==target)return;
    groundMesh(true);ridge();frozenStream();
    photoAsset('tree_stump_01',[[-12,8,.65,.4],[13,-8,.5,2]],true);
    photoAsset('rock_09',[[-14,-8,1.1,.5],[15,8,.85,1.4]],true);
@@ -476,6 +484,13 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    for(let i=0;i<p.length;i+=3){p[i]=(random()-.5)*48;p[i+1]=random()*16;p[i+2]=(random()-.5)*40;}
    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));
    snow=new T.Points(g,new T.PointsMaterial({color:'#ffffff',size:.045,transparent:true,opacity:.8,depthWrite:false}));group.add(snow);
+   };
+   loadIslandModel('winter').then(({scene:island})=>{
+    if(group!==target){disposeIsland(island);return;}
+    island.position.set(0,-1.1,0);
+    island.traverse(o=>{if(o.isMesh){o.receiveShadow=true;o.castShadow=!mobile&&!/lake|terrain/i.test(o.name);o.userData.ownsTextures=true;}});
+    target.add(island);
+   }).catch(e=>{console.warn('Ice island unavailable; retaining original winter',e);fallback();});
   }else{
    const target=group;
    const fallback=()=>{
@@ -531,7 +546,7 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    }
 
    };
-   loadIslandModel().then(({scene:island})=>{
+   loadIslandModel('beach').then(({scene:island})=>{
     island.position.set(0,-1.60,-6);
     island.updateMatrixWorld(true);
     if(group!==target){disposeIsland(island);return;}
