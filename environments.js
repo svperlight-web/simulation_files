@@ -306,7 +306,7 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
   chunks.length=0;stats.total=stats.visible=stats.culled=stats.instances=0;stats.lod.fill(0);
   if(!group)return;
   scene.remove(group);const geometries=new Set(),materials=new Set(),textures=new Set();
-  group.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;materials.add(m);if(o.userData.ownsTextures){if(m.map)textures.add(m.map);if(m.normalMap)textures.add(m.normalMap);}}});
+  group.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;materials.add(m);if(o.userData.ownsTextures){if(m.map)textures.add(m.map);if(m.normalMap)textures.add(m.normalMap);if(m.roughnessMap)textures.add(m.roughnessMap);if(m.metalnessMap)textures.add(m.metalnessMap);}}});
   geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
   group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];
  }
@@ -447,7 +447,10 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));
    snow=new T.Points(g,new T.PointsMaterial({color:'#ffffff',size:.045,transparent:true,opacity:.8,depthWrite:false}));group.add(snow);
   }else{
-   water=plane(190,seaLevel,'#139eae');
+   const target=group;
+   const fallback=()=>{
+    if(group!==target)return;
+    water=plane(190,seaLevel,'#139eae');
    waterTime={value:0};
    water.material.dispose();
    water.material=new T.ShaderMaterial({uniforms:{uTime:waterTime,uCoast:{value:coast}},vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`uniform float uTime; uniform vec2 uCoast; varying vec3 wp;
@@ -497,6 +500,13 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
     scrub.forEach((_,i)=>plants.setColorAt(i,greens[i%greens.length]));
    }
 
+   };
+   new GLTFLoader().loadAsync(new URL('./Tropical_Island_Web.glb',import.meta.url).href).then(({scene:island})=>{
+    island.position.set(0,-1.60,-6);
+    island.traverse(o=>{if(o.isMesh){o.receiveShadow=true;o.castShadow=!/Ocean|Terrain|foam/i.test(o.name);o.userData.ownsTextures=true;}});
+    if(group!==target){island.traverse(o=>{if(o.isMesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const k of ['map','normalMap','roughnessMap','metalnessMap'])m[k]?.dispose();m.dispose();}}});return;}
+    target.add(island);
+   }).catch(e=>{console.warn('Island V3 unavailable; retaining original beach',e);fallback();});
   }
  }
  function update(dt,camera){
