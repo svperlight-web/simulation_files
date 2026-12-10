@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=21';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=22';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
@@ -9,8 +9,8 @@ import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=34';
-import {createLiteView,liteRobot} from './lite-view.js?v=2';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=35';
+import {createLiteView,liteRobot} from './lite-view.js?v=3';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
@@ -1490,7 +1490,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
-        robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):1);
+        robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(viewOffset());

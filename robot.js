@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 import {fabricHeight} from './hopper-net.js?v=1';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=21';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=22';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -113,7 +113,7 @@ async function buildHopperNet(wrapper,id){
             // Coordinates travel between the embedded rail loops. Retain the
             // authored strand diameter and crossing relief at every pose.
             sample.dx=T.MathUtils.lerp(back,front,u)-u*.60;
-            sample.dy=T.MathUtils.lerp(backY,frontY,u)+fabricHeight(fabric,u,v)-hopperNetSag(u,v,pose);
+            sample.dy=T.MathUtils.lerp(backY,frontY,u)+fabricHeight(fabric,u,v)-hopperNetSag(u,v,pose,id);
             sample.dz=(v-.5)*(width*2-.66);
         }
         for(let i=0;i<pointSamples.length;i++){
@@ -128,15 +128,22 @@ async function buildHopperNet(wrapper,id){
 
 export async function loadRobot(row) {
     const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb'+(row.id==='6800'?'?v=2':''));
-    const nodes=new Map(),bumperCloth=new Set();
+    const nodes=new Map(),bumperCloth=new Set(),bumperNumbers=new Set();
     scene.traverse(n=>{
         nodes.set(n.name,n);
         if(!n.isMesh)return;
         const mats=Array.isArray(n.material)?n.material:[n.material];
         if(row.id==='6800')for(const m of mats){
             if(m.name==='Bumper Cloth')bumperCloth.add(m);
-            // Keep Valor's gold markings separate from the dark frame and numbered cloth.
-            if(m.name==='CAD Finish 04')m.color.set('#eabb48');
+            if(m.name==='Bumper Numbers')bumperNumbers.add(m);
+            // Matte black structure, near-black rollers, and Valor gold trim.
+            // Leave the CAD fasteners and electronics on their original finishes.
+            if(m.name==='CAD Finish 01')m.color.set('#343638');
+            if(m.name==='CAD Finish 02')m.color.set('#26282a');
+            if(m.name==='CAD Finish 17')m.color.set('#444647');
+            if(m.name==='CAD Finish 20')m.color.set('#373a3c');
+            if(m.name==='CAD Finish 24')m.color.set('#202223');
+            if(m.name==='CAD Finish 04')m.color.set('#dfad38');
         }
         n.castShadow=mats.some(m=>!m.transparent);n.receiveShadow=true;
         for(const m of mats)if(m.transparent){
@@ -204,7 +211,8 @@ export async function loadRobot(row) {
         setAlliance(next){
             if(!bumperCloth.size||alliance===next)return;
             alliance=next;
-            for(const cloth of bumperCloth)cloth.color.set(next<0?'#1551aa':'#c51c33');
+            for(const cloth of bumperCloth)cloth.color.set(next===0?'#18191b':next<0?'#3a4970':'#a62035');
+            for(const numeral of bumperNumbers)numeral.color.set(next===0?'#e3b445':'#f1f1ee');
         },
         hoodRotation(spin){
             if(!hood)return null;

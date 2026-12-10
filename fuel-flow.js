@@ -98,7 +98,7 @@ export const hopperNetRails={
     '1690': [.297,.548,.309,.548,.621,.482,.352,.552],
     '1706': [-.009,.519,.321,.517,.625,.517,.371],
     '6328': [.015,.555,.352,.510,.660,.510,.333],
-    '6800': [-.070,.526,.3975,.525,.6325,.525,.337],
+    '6800': [-.070,.533,.3975,.518,.6325,.518,.337],
     '7769': [-.020,.552,.322,.543,.624,.494,.349],
     '9072': [.103,.471,.249,.637,.546,.517,.366]
 };
@@ -141,8 +141,14 @@ export function hopperNetPose(id,pose){
 export function netWeight(along,across){
     return Math.max(0,1-Math.abs(across))*Math.sin(Math.PI*Math.min(1,Math.max(0,along)));
 }
-export function hopperNetSag(u,v,pose){
-    return .029*pose*netWeight(u,2*v-1);
+export function hopperNetSag(u,v,pose,id){
+    const weight=netWeight(u,2*v-1);
+    if(id==='6800'){
+        // Stowed fabric has more slack. Fold highlights tapered at the rails.
+        const ripple=.011*Math.sin(u*16+v*7)+.006*Math.sin(v*27-u*5);
+        return weight*(.079-.046*pose+ripple);
+    }
+    return .029*pose*weight;
 }
 function fabricClearance(bin,x,z,clearance){
     if(!bin.fabric?.peak)return 0;
@@ -197,7 +203,7 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
         const u=(x-back)/(front-back),v=(z+width)/(2*width);
         if(u>0&&u<1&&v>0&&v<1){
             const slope=(frontY-backY)/(front-back);
-            const cloth=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose);
+            const cloth=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose,bin.id);
             ceiling=Math.min(ceiling,cloth-clearance*Math.hypot(1,slope)+bow);
         }
     }
@@ -452,7 +458,7 @@ export function createHopperWorld(R,bin,dt){
                     const {x,y,z}=local;
                     if(x<=back||x>=front||Math.abs(z)>=width)continue;
                     const u=(x-back)/(front-back),v=(z+width)/(2*width);
-                    const fabricY=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose);
+                    const fabricY=backY+(frontY-backY)*u-hopperNetSag(u,v,bin.pose,bin.id);
                     const rise=Math.min(.024,Math.max(0,hopperBody.linvel().y)*dt*3);
                     // Load follows the visible slack fabric. A ball moving
                     // into the mesh pushes it up before it reaches the straps.

@@ -95,7 +95,7 @@ export function createLiteView(){
         forward.set(1,0,0).applyQuaternion(q);
         ctx.rotate(Math.atan2(forward.z,forward.x));
         const {halfX,halfZ}=model;
-        outline(0,0,halfX*2+.06,halfZ*2+.06,model.row.id==='6800'?(arena&&(model.hubSide??-1)<0?'#2d73d7':'#dd3b50'):'#8ac0ff');
+        outline(0,0,halfX*2+.06,halfZ*2+.06,model.row.id==='6800'?(!arena?'#191b1f':(model.hubSide??-1)<0?'#566b9c':'#c53047'):'#8ac0ff');
         outline(0,0,halfX*2-.06,halfZ*2-.06,model.row.id==='6800'?'#222628':'#21384c');
         const [min,max]=[model.bin.min,model.bin.max];
         outline((min[0]+max[0])*.5,(min[2]+max[2])*.5,max[0]-min[0],max[2]-min[2],model.row.id==='6800'?'#34383a':'#3a5568');
