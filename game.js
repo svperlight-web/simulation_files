@@ -6,7 +6,7 @@ import {fuelChannel,shooterProfile} from './shooters.js?v=16';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
 import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=44';
 import * as T from 'three';
-import {createEnvironments,carpetTexture} from './environments.js?v=12';
+import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=31';
