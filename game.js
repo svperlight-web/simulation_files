@@ -10,7 +10,7 @@ import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=39';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=40';
 import {createLiteView,liteRobot} from './lite-view.js?v=6';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=25';
@@ -1702,7 +1702,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     else {environments.update(dt,camera);renderer.render(scene,camera);}
     reportPerf(now);
 });
-const roster=await (await fetch('./fleet.json?v=17')).json();
+const roster=await (await fetch('./fleet.json?v=18')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
 initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode});
 await selectRobot(initial);

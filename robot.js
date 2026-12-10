@@ -128,7 +128,7 @@ async function buildHopperNet(wrapper,id){
 }
 
 export async function loadRobot(row) {
-    const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb'+(row.id==='6800'?'?v=2':''));
+    const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb?v=3');
     const nodes=new Map(),bumperCloth=new Set(),bumperNumbers=new Set();
     scene.traverse(n=>{
         nodes.set(n.name,n);
