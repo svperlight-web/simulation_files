@@ -1,3 +1,4 @@
+import {downpourHoodAngle,downpourLaunchReference} from './shooters.js?v=18';
 import * as T from 'three';
 import {RADIUS} from './physics.js?v=24';
 
@@ -25,11 +26,8 @@ export function liteRobot(row){
         hoodOrigin:rig?.pivot?new T.Vector3(...rig.pivot):null,
         hoodRotation(spin){
             if(row.id==='6800'){
-                const phase=Math.min(18,Math.max(0,spin*18)),i=Math.min(17,Math.floor(phase));
-                const halfAngle=k=>{const u=k/18;return (1-u*u*(3-2*u))*Math.PI*.1;};
-                const a=halfAngle(i),b=halfAngle(i+1);
-                return orientation.set(0,0,Math.sin(a),Math.cos(a))
-                    .slerp(new T.Quaternion(0,0,Math.sin(b),Math.cos(b)),phase-i);
+                const half=(downpourLaunchReference-downpourHoodAngle(spin))*.5;
+                return orientation.set(0,0,Math.sin(half),Math.cos(half));
             }
             if(!hood)return null;
             const frame=spin*(hood.length-1),i=Math.min(Math.floor(frame),hood.length-2);

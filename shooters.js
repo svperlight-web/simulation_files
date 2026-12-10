@@ -10,10 +10,31 @@ const profiles={
     '4915': ['Single turret',   6, .78, -.135,.579,.041, [0]],
     '5000': ['Single turret',   6, .79,  .064,.577,-.008,   [0]],
     '6328': ['Wide drum',      24, .47, -.235,.572,.00078,   [-.1794,0,.1794]],
-    '6800': ['Wide roller (preview)', 12, .45, -.342,.595,0, [-.225,-.075,.075,.225]],
+    '6800': ['Wide roller (preview)', 12, .56, -.342,.595,0, [-.225,-.075,.075,.225]],
     '7769': ['Wide dumper',    20, .43, -.194,.553,0,       [-.1155,.1155]],
     '9072': ['Twin turrets',   10, .78, -.211,.48, 0,   [-.19,.19]],
 };
+// Positive angles rotate the hood down around the CAD flywheel axis.
+export const downpourLaunchReference=20*Math.PI/180;
+export function downpourHoodAngle(spin){
+    const u=Math.max(0,Math.min(1,spin));
+    return (34-42*(u*u*(3-2*u)))*Math.PI/180;
+}
+export function downpourShotVariation(index,lane){
+    // Repeatable, bounded variation. The feeder sometimes has to pick
+    // up a gap in the stream instead of ejecting on a metronome.
+    let n=(Math.imul(index+1,0x45d9f3b)^Math.imul(lane+1,0x119de1f3))>>>0;
+    const random=()=>{
+        n^=n<<13;n^=n>>>17;n^=n<<5;
+        return (n>>>0)/4294967296;
+    };
+    return {
+        timing:.78+.44*random()+(index%7===5?.30:0),
+        lateral:(random()-.5)*.12,
+        height:(random()-.5)*.09,
+        flight:(random()-.5)*.071,
+    };
+}
 const exitForward={'1114':[1,0,0],'1690':[.91,0,.415],'1706':[-.89,0,-.46],'4915':[0,0,-1],'5000':[1,0,0]};
 const references={
     '581': ['Tuning estimate','https://www.chiefdelphi.com/t/team-581-blazing-bulldogs-2026-robot-reveal/516104/35'],

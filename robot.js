@@ -1,8 +1,9 @@
+import {downpourHoodAngle,downpourLaunchReference} from './shooters.js?v=18';
 import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 import {fabricHeight} from './hopper-net.js?v=1';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=22';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=23';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -216,6 +217,11 @@ export async function loadRobot(row) {
         },
         hoodRotation(spin){
             if(!hood)return null;
+            if(row.id==='6800'){
+                const half=(downpourLaunchReference-downpourHoodAngle(spin))*.5;
+                return hoodDelta.set(0,0,Math.sin(half),Math.cos(half))
+                    .premultiply(hoodParent).multiply(hoodParentInverse);
+            }
             return hoodDelta.fromArray(hood.sampler.evaluate(hoodDuration*spin))
                 .multiply(hoodReference).premultiply(hoodParent)
                 .multiply(hoodParentInverse);
@@ -231,6 +237,11 @@ export async function loadRobot(row) {
                 case 'hopper': sample=active*(row.id==='6800'?deploy:Math.max(hopper,deploy));break;
                 case 'spin': break;
                 case 'hood': sample=hoodDuration*spin;break;
+            }
+            if(row.id==='6800'&&t===hood){
+                const half=-downpourHoodAngle(spin)*.5;
+                t.node.quaternion.set(0,0,Math.sin(half),Math.cos(half));
+                continue;
             }
             const values=t.sampler?.evaluate(sample);
             if(t.prop==='morphTargetInfluences'){

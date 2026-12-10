@@ -143,11 +143,8 @@ export function netWeight(along,across){
 }
 export function hopperNetSag(u,v,pose,id){
     const weight=netWeight(u,2*v-1);
-    if(id==='6800'){
-        // Stowed fabric has more slack. Fold highlights tapered at the rails.
-        const ripple=.011*Math.sin(u*16+v*7)+.006*Math.sin(v*27-u*5);
-        return weight*(.079-.046*pose+ripple);
-    }
+    // Downpour uses the same contact-driven woven fabric as the other robots.
+    if(id==='6800')return (.024+.014*pose)*weight;
     return .029*pose*weight;
 }
 function fabricClearance(bin,x,z,clearance){
@@ -189,11 +186,11 @@ function raisedRoof(bin){
 }
 export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
     const bow=allowFlex?fabricClearance(bin,x,z,clearance):0;
-    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
-    const roof=panel(bin,'roof'),dx=x-bin.min[0];
-    const room=measuredHopperOffset(bin.id,x,z,bin.extension,'headroom');
+    if(!bin.cad&&bin.id!=='6800')return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
+    const roof=bin.cad?panel(bin,'roof'):{start:bin.max[1],slope:0},dx=x-bin.min[0];
+    const room=bin.cad?measuredHopperOffset(bin.id,x,z,bin.extension,'headroom'):0;
     let ceiling=roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)+bow+room;
-    if(bin.cad.raisedRear){
+    if(bin.cad?.raisedRear){
         const {seam,backY,slope}=raisedRoof(bin);
         const netSide=backY+(x-seam)*slope-clearance*Math.hypot(1,slope)+bow;
         ceiling=bin.max[0]-seam>.004?Math.min(backY-clearance,netSide):backY-clearance;
@@ -207,6 +204,7 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
             ceiling=Math.min(ceiling,cloth-clearance*Math.hypot(1,slope)+bow);
         }
     }
+    if(!bin.cad)return [bin.min[1]+clearance,ceiling];
     // The Orbit turret sweeps across the upper rear corner. The lower
     // transfer shelf beneath it still feeds the shooter.
     if(bin.id==='1690'&&x<.135&&z<.046-(x-.03)*1.6)

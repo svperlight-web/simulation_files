@@ -1,16 +1,16 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=22';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=23';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
-import {fuelChannel,shooterProfile} from './shooters.js?v=17';
+import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=45';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=46';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=35';
-import {createLiteView,liteRobot} from './lite-view.js?v=3';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=36';
+import {createLiteView,liteRobot} from './lite-view.js?v=4';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=24';
 
@@ -310,7 +310,7 @@ function setup(row){
     });
     const laneOrder=channels.length===3&&channels.every(channel=>!channel.pivot)?[0,2,1]:
         channels.map((_,i)=>i);
-    activeModel={row,halfX,halfZ,shooter,channels,laneOrder};
+    activeModel={row,halfX,halfZ,shooter,channels,laneOrder,shotCooldown:0};
     const height=clamp(hi[2],.37,.89);
     activeModel.clearance=height;
     if(mode==='field'){
@@ -1022,13 +1022,14 @@ function feed(dt,cmd){
     secondaryDeploy=response(open*Number(dual&&intakeSide!==1),secondaryDeploy,5.4,dt);
     extend=response(open,extend,6.3,dt);
     if(activeModel.hopperTravel)moveHopperWalls();
-    const firing=Boolean(cmd.shoot||cmd.pass);
+    const firing=Boolean(cmd.shoot||cmd.pass),downpour=activeModel.row.id==='6800';
     // Chassis-aimed launchers need a settled chassis for a field shot.
     const velocity=body.linvel();
     const canRelease=firing&&(cmd.pass||turreted||mode!=='field'||
         (Math.hypot(velocity.x,velocity.z)<.85&&Math.abs(body.angvel().y)<.8));
-    spin=response(Number(firing),spin,4.1,dt);
+    spin=response(Number(firing),spin,downpour?(firing?5.6:3.4):4.1,dt);
     lastFire-=dt;
+    if(downpour)activeModel.shotCooldown=Math.max(0,activeModel.shotCooldown-dt);
     for(const t of robot.tracks){
         if(t.mode!=='spin')continue;
         const name=t.node.name;
@@ -1049,7 +1050,7 @@ function feed(dt,cmd){
     const shooter=activeModel.shooter;
     // The bank bounds the aggregate rate across physical lanes and lets
     // a wide drum discharge several fuel in the same physics tick.
-    releaseCredit=canRelease&&spin>.72?Math.min(turreted?1+shooter.bps*dt:4,releaseCredit+shooter.bps*dt):0;
+    releaseCredit=canRelease&&spin>.72?Math.min(turreted||downpour?1+shooter.bps*dt:4,releaseCredit+shooter.bps*dt):0;
     const laneCount=activeModel.channels.length;
     const {laneOrder}=activeModel;
     let cursor=nextLane%laneCount;
@@ -1110,7 +1111,7 @@ function feed(dt,cmd){
             if(a.index===points.length-1)setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
-        const liftSpeed=turreted?4.5:7.9;
+        const liftSpeed=turreted?4.5:downpour?6.2+spin:7.9;
         if(a.index<points.length-1){
             const previous=ball.local.clone(),index=a.index;
             const atThroat=moveThrough(a,points.slice(0,-1),dt,liftSpeed);
@@ -1152,22 +1153,33 @@ function feed(dt,cmd){
             continue;
         }
         if(!released)continue;
-        const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15);
+        const variation=downpour?downpourShotVariation(shots,a.lane):null;
+        if(hubShot&&variation){
+            target.addScaledVector(vec(-direction.z,0,direction.x),variation.lateral);
+            target.y+=variation.height;
+        }
+        const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15)+(variation?.flight??0);
         const v=hubShot?hubLaunchVelocity(muzzle,target,flight):shotVelocity(muzzle,direction,motion,spin,{
             pass,range:pass?passRange:5,height:pass?RADIUS:muzzle.y,
             seed:Math.imul(Number(activeModel.row.id),1597334677)^Math.imul(shots+1,3812015801),
             flight:shooter.flight
         });
+        if(!hubShot&&variation){
+            v.x-=direction.z*variation.lateral*1.6;
+            v.z+=direction.x*variation.lateral*1.6;
+            v.y+=variation.height*5;
+        }
         if(turreted){
             ejectFuel(a,muzzle,direction,motion,v,pass);
             releaseCredit=Math.max(0,releaseCredit-1);
             arrows.splice(i--,1);
-        }else ready.push({guide:a,muzzle,direction,motion,v,pass});
+        }else ready.push({guide:a,muzzle,direction,motion,v,pass,variation});
     }
     if(turreted)return;
     const released=[];
     for(const shot of ready){
-        const {guide,muzzle,direction,motion,v,pass}=shot;
+        const {guide,muzzle,direction,motion,v,pass,variation}=shot;
+        if(downpour&&activeModel.shotCooldown>0)break;
         if(releaseCredit<1-1e-6)break;
         if(released.some(point=>point.distanceToSquared(muzzle)<clearanceSquared))continue;
         // Follow the feed immediately when its opening clears. Staggered
@@ -1183,6 +1195,7 @@ function feed(dt,cmd){
             return !clearsBall(before,after,zero)||before.lengthSq()<(FUEL_DIAMETER+.019)**2;
         }))continue;
         ejectFuel(guide,muzzle,direction,motion,v,pass);
+        if(variation)activeModel.shotCooldown=variation.timing/shooter.bps;
         activeModel.channels[guide.lane].lastBall=guide.ball;
         released.push(muzzle);
         releaseCredit=Math.max(0,releaseCredit-1);
