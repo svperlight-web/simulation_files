@@ -1,3 +1,4 @@
+import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=1';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
@@ -10,7 +11,7 @@ import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=40';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
 import {createLiteView,liteRobot} from './lite-view.js?v=6';
 import {initOffline} from './offline.js?v=1';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=25';
@@ -28,8 +29,60 @@ const scene=new T.Scene();
 scene.background=new T.Color('#253447');
 scene.fog=new T.FogExp2('#253447',.035);
 let renderer=null,lite=null;
-const maxPixels=mobile?1:1.5;
 const liteLink=$('graphics-option');
+const qualitySelect=$('graphics-quality'),qualityDetail=$('graphics-detail');
+const qualityKey='fuel-lab-graphics-quality';
+let savedQuality=null;
+try{savedQuality=localStorage.getItem(qualityKey);}catch{}
+const requestedQuality=query.get('quality');
+let quality=validQuality(requestedQuality)?requestedQuality:validQuality(savedQuality)?savedQuality:'balanced';
+let pixels=1,qualityLimit=[4096,4096];
+const governor=qualityGovernor(quality);
+function renderSize(){
+    return renderer&&!lite?[renderer.domElement.width,renderer.domElement.height]:null;
+}
+const messages={
+    smooth:'Favors smoother play. Lower resolution and contact shadows.',
+    balanced:'Adjusts resolution to keep play smooth.',
+    '4k':'Up to 3840 × 2160. Use Smooth if play feels slow.'
+};
+function syncQualityStatus(){
+    qualitySelect.value=quality;qualitySelect.disabled=Boolean(lite);
+    const size=renderSize();
+    const label=lite?'Switch to 3D to use these settings.':
+        messages[quality]+(size?' Rendering at '+size[0]+' × '+size[1]+'.':'');
+    if(qualityDetail.textContent!==label)qualityDetail.textContent=label;
+}
+function resolution(){
+    return qualityRatio(quality,innerWidth,innerHeight,devicePixelRatio||1,mobile,qualityLimit)*governor.factor;
+}
+function updatePixelRatio(){
+    if(!renderer||lite)return;
+    const next=resolution();
+    if(Math.abs(next-pixels)>1e-5){pixels=next;renderer.setPixelRatio(pixels);}
+}
+function updateLighting(){
+    if(!renderer||lite)return;
+    const selected=profiles[quality];
+    const mapSize=Math.min(mobile?selected.phoneShadow:selected.shadow,renderer.capabilities.maxTextureSize);
+    renderer.toneMappingExposure=selected.exposure;
+    renderer.shadowMap.enabled=mapSize>0;
+    if(mapSize&&sun.shadow.mapSize.x!==mapSize){
+        sun.shadow.map?.dispose();sun.shadow.map=null;
+        sun.shadow.mapPass?.dispose();sun.shadow.mapPass=null;
+        sun.shadow.mapSize.set(mapSize,mapSize);
+        sun.shadow.needsUpdate=true;
+    }
+}
+qualitySelect.addEventListener('change',()=>{
+    if(!validQuality(qualitySelect.value))return;
+    quality=qualitySelect.value;governor.set(quality);
+    try{localStorage.setItem(qualityKey,quality);}catch{}
+    if(new URL(location.href).searchParams.has('quality')){
+        const url=new URL(location.href);url.searchParams.set('quality',quality);history.replaceState(null,'',url);
+    }
+    updateLighting();resize();
+});
 function showLiteView(){
     if(lite)return;
     lite=createLiteView();
@@ -46,11 +99,12 @@ function showLiteView(){
 if(!preferLite){
     try{
         renderer=new T.WebGLRenderer({antialias:!mobile,powerPreference:mobile?'low-power':'high-performance'});
-        renderer.shadowMap.enabled=!mobile;
         renderer.shadowMap.type=T.PCFSoftShadowMap;
+        renderer.outputColorSpace=T.SRGBColorSpace;
         renderer.toneMapping=T.ACESFilmicToneMapping;
-        renderer.toneMappingExposure=1.0;
-        renderer.setPixelRatio(Math.min(maxPixels,devicePixelRatio||1));
+        const gl=renderer.getContext(), viewportLimit=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+        qualityLimit=Array.from(viewportLimit,x=>Math.min(x,renderer.capabilities.maxTextureSize));
+        pixels=resolution();renderer.setPixelRatio(pixels);
         const pmrem=new T.PMREMGenerator(renderer),room=new RoomEnvironment();
         scene.environment=pmrem.fromScene(room,.045).texture;
         scene.environmentIntensity=.88;
@@ -80,7 +134,7 @@ function togglePerf(){perfPanel.hidden=!perfPanel.hidden;perfButton.setAttribute
 perfButton.onclick=togglePerf;
 if(query.has('perf'))togglePerf();
 addEventListener('keydown',e=>{if(e.code==='F3'&&!e.repeat){e.preventDefault();togglePerf();}});
-let nextPerf=0,goodSince=0;
+let nextPerf=0;
 function reportPerf(now){
  if(perfPanel.hidden||now<nextPerf)return;nextPerf=now+250;
  if(lite||!renderer){perfPanel.textContent='Lightweight 2D view';return;}
@@ -91,14 +145,17 @@ function reportPerf(now){
  'Draw calls '+r.calls.toLocaleString()+'  |  Triangles '+r.triangles.toLocaleString(),
  'Visible batches '+s.visible+' / '+s.total+'  |  Culled '+s.culled,
  'LOD 0 / fixed '+s.lod[0]+'  |  LOD 1 '+s.lod[1]+'  |  LOD 2 '+s.lod[2],
- 'Visible instance entries '+s.instances+'  |  DPR '+pixels.toFixed(2)
+ 'Visible instance entries '+s.instances+'  |  Robot draws saved '+(robot?.batchedDraws??0),
+ 'Render size '+renderSize().join(' × ')+'  |  '+quality.toUpperCase()
  ].join('\n');
 }
 function resize(){
     if(lite)lite.resize(innerWidth,innerHeight);
-    else renderer?.setSize(innerWidth,innerHeight);
+    else if(renderer){updatePixelRatio();renderer.setSize(innerWidth,innerHeight,false);}
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+    syncQualityStatus();
 }
+updateLighting();
 addEventListener('resize',resize);resize();
 
 await R.init();
@@ -119,6 +176,15 @@ const ground=new T.Mesh(new T.PlaneGeometry(150,150),fieldMat);
 ground.rotation.x=-Math.PI/2;
 ground.receiveShadow=true;
 scene.add(ground,sun.target);
+const contactMaterial=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{strength:{value:.23}},
+    vertexShader:'varying vec2 spot; void main(){spot=uv*2.0-1.0;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader:'uniform float strength; varying vec2 spot; void main(){float alpha=1.0-smoothstep(.24,1.0,length(spot));gl_FragColor=vec4(.022,.032,.050,alpha*strength);}'
+});
+const contactShadow=new T.Mesh(new T.PlaneGeometry(1,1),contactMaterial);
+contactShadow.rotation.x=-Math.PI/2;contactShadow.visible=false;
+scene.add(contactShadow);
 world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
 let hubLane=0;
@@ -165,7 +231,7 @@ const inst=new T.Object3D();
 const balls=[];
 const grid=new FuelGrid();
 let activeModel=null,body=null,robot=null,run=0,loading=true,paused=false,driveView=0;
-let hopper=false,deploy=0,extend=0,spin=0,lastFire=0,releaseCredit=0,shots=0,elapsed=0,initialClock=0;
+let hopper=false,deploy=0,extend=0,spin=0,lastFire=0,releaseCredit=0,shots=0,elapsed=0;
 let captured=[],stored=[],arrows=[],aim=0,nextLane=0;
 const up=vec(0,1,0);
 let clocks={}, intakeSide=0, secondaryDeploy=0, previousInputs={};
@@ -228,7 +294,15 @@ addEventListener('blur',releaseControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
 $('main-menu').addEventListener('close',releaseControls);
 const cameraOffsets=[vec(-4.1,1.95,0),vec(-2.6,1.32,0),vec(-2.85,3.73,4.75)];
-function viewOffset(){const offset=cameraOffsets[driveView].clone();if(driveView<2&&body){const direction=vec(1,0,0).applyQuaternion(quat(body));offset.applyAxisAngle(vec(0,1,0),-Math.atan2(direction.z,direction.x));}return offset;}
+function viewOffset(heading,offset=cameraOffsets[driveView].clone()){
+    offset.copy(cameraOffsets[driveView]);
+    if(driveView<2&&body){
+        const rot=heading??quat(body);
+        const yaw=Math.atan2(2*(rot.x*rot.z-rot.w*rot.y),1-2*(rot.y*rot.y+rot.z*rot.z));
+        offset.applyAxisAngle(up,-yaw);
+    }
+    return offset;
+}
 function control(){
     let pad;
     try{pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');}catch{}
@@ -1459,7 +1533,6 @@ async function selectRobot(row) {
         robot=next;scene.add(robot.wrapper);
         setup(row);
         loading=false;status.textContent='';
-        initialClock=performance.now();
         $('active-robot').textContent=row.id+' · '+row.name;
         window.fieldLab.ready=true;
     }catch(e){
@@ -1468,10 +1541,23 @@ async function selectRobot(row) {
     }
 }
 $('reset').onclick=()=>{if(!loading&&activeModel){setup(activeModel.row);status.textContent='';accum=0;}};
-const focus=vec(),camAt=vec();
-let accum=0,last=performance.now(),report=0,pixels=Math.min(devicePixelRatio||1,maxPixels), frameMean=16;
+const focus=vec(),camAt=vec(),focusGoal=vec(),lookGoal=vec(),cameraGoal=vec(),camOffset=vec(),ahead=vec();
+const priorPosition=vec(),priorRotation=new T.Quaternion(),nextRotation=new T.Quaternion();
+let visualBody=null,accum=0,last=performance.now(),report=0,frameMean=16;
+function capturePose(){
+    if(!body)return;
+    const p=body.translation(),q=body.rotation();
+    visualBody=body;priorPosition.set(p.x,p.y,p.z);priorRotation.set(q.x,q.y,q.z,q.w);
+}
+function sampledPose(alpha,out,orientation){
+    if(visualBody!==body)capturePose();
+    const p=body.translation(),q=body.rotation();
+    out.set(p.x,p.y,p.z).lerp(priorPosition,1-alpha);
+    nextRotation.set(q.x,q.y,q.z,q.w);
+    orientation.copy(priorRotation).slerp(nextRotation,alpha);
+}
 const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
-    position:body?.translation(),velocity:body?.linvel()})};
+    position:body?.translation(),velocity:body?.linvel(),quality,resolution:renderSize(),batchedDraws:robot?.batchedDraws??0})};
 window.fieldLab=inspection;
 if(!renderer)showLiteView();
 renderer?.domElement.addEventListener('webglcontextlost',event=>{
@@ -1484,6 +1570,11 @@ const manualPhysics=verify&&query.has('manual');
 let lastLaunch=null,peakParallel=0;
 const testExits=[];
 if(verify){
+    inspection.poseSample=(cmd)=>{
+        const p=vec(),q=new T.Quaternion();
+        capturePose();tick(cmd);
+        return [0,.5,1].map(f=>{sampledPose(f,p,q);return p.toArray();});
+    };
     inspection.cameraPose=()=>({free:freeCamera.active,position:camera.position.toArray(),
         rotation:camera.quaternion.toArray(),map:lite&&freeCamera.map?{...freeCamera.map}:null});
     inspection.reset=()=>setup(activeModel.row);
@@ -1632,28 +1723,30 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     frameMean=response(raw,frameMean,1.2,dt);
     last=now;
     const input=control();
-    if(robot&&!paused&&!loading&&!document.hidden&&!menuOpen()){
+    const playing=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
+    if(playing){
+        if(visualBody!==body)capturePose();
         accum+=dt;
-        for(let i=0;accum>=STEP&&i<8;i++,accum-=STEP)tick(input);
+        for(let i=0;accum>=STEP&&i<8;i++,accum-=STEP){if(!lite)capturePose();tick(input);}
     }else accum=0;
     if(robot&&body){
-        const p=body.translation(),rotation=body.rotation();
-        robot.wrapper.position.set(p.x,p.y,p.z);
-        robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
+        const {position:p,quaternion:rotation}=robot.wrapper;
+        sampledPose(playing&&!lite?clamp(accum/STEP,0,1):1,p,rotation);
         robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
-        focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
+        focus.lerp(focusGoal.set(p.x,.30,p.z),1-Math.exp(-7.0*dt));
         if(freeCamera.active){
             if(menuOpen())freeCamera.clear();
             freeCamera.update(dt,camAt,p);
         }else{
-            const desired=focus.clone().add(viewOffset());
-            camera.position.lerp(desired,1-Math.exp(-5*dt));
-            camAt.copy(focus);
+            cameraGoal.copy(focus).add(viewOffset(rotation,camOffset));
+            camera.position.lerp(cameraGoal,1-Math.exp(-5.6*dt));
+            lookGoal.copy(focus);
             if(!lite&&driveView<2){
-                const ahead=vec(1,0,0).applyQuaternion(quat(body));ahead.y=0;
-                camAt.addScaledVector(ahead,driveView===0?1.05:.65);
+                ahead.set(1,0,0).applyQuaternion(rotation);ahead.y=0;
+                lookGoal.addScaledVector(ahead,driveView===0?1.05:.65);
             }
+            camAt.lerp(lookGoal,1-Math.exp(-11*dt));
             camera.lookAt(camAt);
         }
         const groundCenter=freeCamera.active&&!lite&&mode==='sandbox'?camera.position:p;
@@ -1661,6 +1754,12 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         sun.target.position.set(p.x,0,p.z);
         const lightOffset=sun.userData.offset??[-5,12,6];
         sun.position.set(p.x+lightOffset[0],lightOffset[1],p.z+lightOffset[2]);
+        contactShadow.visible=!lite&&!renderer?.shadowMap.enabled&&p.y<.27;
+        if(contactShadow.visible){
+            contactShadow.position.set(p.x,.009,p.z);
+            contactShadow.scale.set(activeModel.halfX*3.5,activeModel.halfZ*3.15,1);
+            contactMaterial.uniforms.strength.value=.27*(1-clamp(p.y/.28,0,1));
+        }
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
     let fuelMoved=false;
@@ -1669,9 +1768,12 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         if(b.renderedSleeping&&sleeping)continue;
         b.renderedSleeping=sleeping;
         fuelMoved=true;
-        const pos=b.local?b.local.clone().applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position):b.staged??b.body.translation();
+        if(b.local)inst.position.copy(b.local).applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position);
+        else {
+            const pos=b.staged??b.body.translation();
+            inst.position.set(pos.x,pos.y,pos.z);
+        }
         const rot=b.local?null:b.body?.rotation();
-        inst.position.set(pos.x,pos.y,pos.z);
         if(b.hopperBody){
             const roll=b.hopperBody.rotation();
             inst.quaternion.set(roll.x,roll.y,roll.z,roll.w).premultiply(robot.wrapper.quaternion);
@@ -1688,14 +1790,8 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         update('speed',body?Math.hypot(body.linvel().x,body.linvel().z).toFixed(1):'0.0');
         const intakeLabel=activeModel?.row.id==='5000'?' · '+['BOTH','LARGE','SMALL'][intakeSide]:'';
         update('mechanism',(extend>.95?'OPEN':extend>.04?'MOVING':'STOWED')+intakeLabel);
-        if(!lite&&renderer){
-            const ceiling=Math.min(devicePixelRatio||1,maxPixels),floor=Math.min(.75,ceiling);
-            if(frameMean>25&&now-initialClock>2800&&pixels>floor){
-                pixels=Math.max(floor,pixels-.12);renderer.setPixelRatio(pixels);initialClock=now;goodSince=0;
-            }else if(frameMean<18&&!menuOpen()&&!document.hidden){
-                if(!goodSince)goodSince=now;
-                if(now-goodSince>8000&&pixels<ceiling){pixels=Math.min(ceiling,pixels+.06);renderer.setPixelRatio(pixels);initialClock=now;goodSince=now;}
-            }else goodSince=0;
+        if(!lite&&renderer&&governor.sample(now,frameMean,playing)){
+            updatePixelRatio();syncQualityStatus();
         }
     }
     if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});

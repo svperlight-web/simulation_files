@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=18">
+<link rel="stylesheet" href="./style.css?v=19">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -41,8 +41,17 @@
  <section data-panel="robots" hidden><div class="garage-layout"><div id="garage"></div><div id="robot-spec" aria-live="polite"></div></div></section>
  <section data-panel="settings" hidden>
   <div class="device-options">
+   <div class="graphics-preset">
+    <label for="graphics-quality">Graphics quality</label>
+    <select id="graphics-quality" aria-describedby="graphics-detail">
+     <option value="smooth">Smooth</option>
+     <option value="balanced" selected>Balanced</option>
+     <option value="4k">4K Ultra</option>
+    </select>
+    <small id="graphics-detail">Balanced adjusts the resolution to keep play smooth.</small>
+   </div>
    <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
-   <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 43 MB</small><p id="offline-status" role="status"></p></div>
+   <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 20 MB</small><p id="offline-status" role="status"></p></div>
   </div>
   <div class="sliders"><label>Sound volume <input id="volume" type="range" min="0" max="1" step=".05"></label><label>Stick deadzone <input id="deadzone" type="range" min=".02" max=".35" step=".01"></label></div>
   <div id="bindings"></div><button id="defaults">Restore defaults</button>
@@ -63,5 +72,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=69"></script>
+<script type="module" src="./game.js?v=70"></script>
 </html>

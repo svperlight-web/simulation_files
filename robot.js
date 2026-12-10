@@ -127,6 +127,46 @@ async function buildHopperNet(wrapper,id){
     };
 }
 
+// Opaque CAD instances can share a draw call when they move with the same
+// rigid ancestor. Keep moving pivots, transparent parts, and unique meshes.
+function batchRepeatedHardware(wrapper,tracks) {
+    const animated=new Set(tracks.map(t=>t.node));
+    const batches=new Map(),inverse=new T.Matrix4(),matrix=new T.Matrix4();
+    wrapper.updateMatrixWorld(true);
+    wrapper.traverse(mesh=>{
+        if(!mesh.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.children.length||animated.has(mesh)||
+            !mesh.visible||mesh.morphTargetInfluences||Array.isArray(mesh.material)||mesh.material.transparent||
+            mesh.material.alphaTest>0||mesh.renderOrder!==0)return;
+        let anchor=wrapper;
+        for(let p=mesh.parent;p&&p!==wrapper;p=p.parent){
+            if(!p.visible)return;
+            if(anchor===wrapper&&animated.has(p))anchor=p;
+        }
+        const key=[anchor.id,mesh.geometry.id,mesh.material.id,mesh.castShadow,mesh.receiveShadow].join('|');
+        let group=batches.get(key);
+        if(!group){group={anchor,meshes:[]};batches.set(key,group);}
+        group.meshes.push(mesh);
+    });
+    let saved=0;
+    for(const {anchor,meshes} of batches.values()){
+        if(meshes.length<4)continue;
+        inverse.copy(anchor.matrixWorld).invert();
+        const usable=meshes.filter(m=>matrix.multiplyMatrices(inverse,m.matrixWorld).determinant()>0);
+        if(usable.length<4)continue;
+        const first=usable[0],batch=new T.InstancedMesh(first.geometry,first.material,usable.length);
+        batch.name='Repeated CAD hardware';
+        batch.castShadow=first.castShadow;batch.receiveShadow=first.receiveShadow;
+        usable.forEach((m,i)=>{
+            batch.setMatrixAt(i,matrix.multiplyMatrices(inverse,m.matrixWorld));
+            m.removeFromParent();
+        });
+        batch.computeBoundingSphere();anchor.add(batch);
+        saved+=usable.length-1;
+    }
+    return saved;
+}
+
+
 export async function loadRobot(row) {
     const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb?v=3');
     const nodes=new Map(),bumperCloth=new Set(),bumperNumbers=new Set();
@@ -188,6 +228,7 @@ export async function loadRobot(row) {
     }
     wrapper.updateMatrixWorld(true);
     const fabric=await buildHopperNet(wrapper,row.id);
+    const batchedDraws=batchRepeatedHardware(wrapper,tracks);
     const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
         .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
         .sort((a,b)=>a.pivot.z-b.pivot.z);
@@ -208,7 +249,7 @@ export async function loadRobot(row) {
     const hoodDelta=new T.Quaternion();
     const active=row.deploy/30-1/30;
     let alliance=null;
-    return {wrapper,tracks,row,trimmedTriangles,turretPivots,hoodOrigin,
+    return {wrapper,tracks,row,trimmedTriangles,batchedDraws,turretPivots,hoodOrigin,
         setAlliance(next){
             if(!bumperCloth.size||alliance===next)return;
             alliance=next;
@@ -264,6 +305,7 @@ export function disposeRobot(robot) {
     robot.wrapper.traverse(o=>{
         if(!o.isMesh)return;
         geometries.add(o.geometry);
+        if(o.isInstancedMesh)o.dispose();
         for(const mat of Array.isArray(o.material)?o.material:[o.material]){
             materials.add(mat);
             for(const v of Object.values(mat))if(v?.isTexture)textures.add(v);

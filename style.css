@@ -53,6 +53,10 @@ body>header{left:auto;right:16px;transform:none;min-width:0;text-align:left}
  #status{bottom:calc(105px + env(safe-area-inset-bottom))}
 }
 .device-options{display:grid;gap:.75rem;margin-top:1rem}
+.graphics-preset{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;align-items:center;gap:.45rem .8rem;max-width:34rem}
+.graphics-preset label{font-weight:700}
+.graphics-preset select{min-height:44px;min-width:0}
+.graphics-preset small{grid-column:1/-1;color:#b8c9da;line-height:1.45}
 .device-options a,#status a{color:var(--accent);width:fit-content}
 #offline-status{margin:.4rem 0 0;min-height:1.15em;font-size:.85rem}
 .startup-help{position:fixed;inset:auto 1rem 1rem;z-index:2}
