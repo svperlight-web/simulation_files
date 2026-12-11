@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {loadRobot,disposeRobot} from './robot.js?v=41';
+import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadFortField} from './fort-field.js?v=13';
 
 const STAND_SECTIONS=[[-11.3,5.45],[-3.77,6.45],[3.77,6.45],[11.3,5.45]];
@@ -47,6 +48,7 @@ function emptyVenue(scene){
 
 export function garageView(stage,use3D){
     let render=null,field=null,fieldRequest=null,model=null,outgoing=null,timer=null,serial=0,held=null;
+    let reflections=null;
     let deploy=0,goal=0,motion=0,slide=0,sizeW=0,sizeH=0,angle=-1.10,elevation=.26,alliance=-1,openNow=false;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const scene=new T.Scene(), camera=new T.PerspectiveCamera(36,1,.08,46);
@@ -56,7 +58,11 @@ export function garageView(stage,use3D){
     const hemi=new T.HemisphereLight('#e3edff','#8e9ab2',1.26);
     const sun=new T.DirectionalLight('#fff3db',2.25);sun.position.set(3,8,-5);
     const rim=new T.DirectionalLight('#8cbaff',.8);rim.position.set(-8,4,5);
-    scene.add(hemi,sun,rim);
+    // Use a broad, soft pool on the preview. The studio reflection map
+    // reveals black metal without retinting the CAD materials or the field.
+    const spot=new T.SpotLight('#fff2dc',13,7.4,.47,.88,2);
+    const spotAim=new T.Vector3(),spotOffset=new T.Vector3(-1.0,2.75,-1.35);
+    scene.add(hemi,sun,rim,spot,spot.target);
     const shadeGeometry=new T.PlaneGeometry(1.65,1.55);
     const shadeMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,
         vertexShader:'varying vec2 spot; void main(){spot=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -81,12 +87,19 @@ export function garageView(stage,use3D){
         touchTarget.set(0,.32,0);platform.localToWorld(touchTarget);
         camera.lookAt(touchTarget);
         field?.userData.fadeOccluders?.(camera.position,touchTarget,1);
+        spotAim.copy(model.wrapper.position);spotAim.y=.22;
+        platform.localToWorld(spotAim);spot.target.position.copy(spotAim);
+        spot.position.copy(spotAim).addScaledVector(spotOffset,-alliance);
+        spot.position.y=spotAim.y+spotOffset.y;
         render.render(scene,camera);
     }
     const observer=new ResizeObserver(()=>frame());observer.observe(stage);
     function discard(unit){
         if(!unit)return;
-        unit.wrapper.removeFromParent();unit.shade.removeFromParent();disposeRobot(unit);
+        unit.wrapper.removeFromParent();unit.shade.removeFromParent();
+        // The reflection texture belongs to the garage renderer, not the bot.
+        for(const material of unit.studioMaterials??[])material.envMap=null;
+        disposeRobot(unit);
     }
     function pose(unit,xyz){
         unit.wrapper.position.copy(xyz);
@@ -98,6 +111,19 @@ export function garageView(stage,use3D){
         next.shade.rotation.x=-Math.PI/2;
         platform.add(next.shade,next.wrapper);
         next.setAlliance(alliance);
+        next.studioMaterials=new Set();
+        if(reflections)next.wrapper.traverse(mesh=>{
+            if(!mesh.isMesh)return;
+            for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+                if(!material.isMeshStandardMaterial||material.envMap)continue;
+                material.envMap=reflections.texture;
+                const c=material.color;
+                const brightness=.2126*c.r+.7152*c.g+.0722*c.b;
+                material.envMapIntensity=T.MathUtils.lerp(.59,.24,T.MathUtils.smoothstep(brightness,.06,.43));
+                material.needsUpdate=true;
+                next.studioMaterials.add(material);
+            }
+        });
         pose(next,rest);
     }
     function setVisual(next){
@@ -108,7 +134,7 @@ export function garageView(stage,use3D){
             discard(outgoing);outgoing=null;stage.dataset.moving='false';apply();return;
         }
         const distance=Math.max(1.42,Math.min(2.95,stage.clientWidth/Math.max(1,stage.clientHeight)*1.19));
-        const side=new T.Vector3(Math.sin(angle),0,-Math.cos(angle)).multiplyScalar(distance);
+        const side=new T.Vector3(-Math.sin(angle),0,Math.cos(angle)).multiplyScalar(distance);
         const old=outgoing?.wrapper.position.clone(),now=performance.now();
         pose(model,side);stage.dataset.moving='true';apply();
         function animate(time){
@@ -133,6 +159,10 @@ export function garageView(stage,use3D){
         render.toneMapping=T.ACESFilmicToneMapping;render.toneMappingExposure=1.08;
         render.domElement.setAttribute('aria-label','3D robot preview on the REBUILT field');
         orbit.append(render.domElement);
+        const room=new RoomEnvironment(),bake=new T.PMREMGenerator(render);
+        try{reflections=bake.fromScene(room,.06);}
+        catch(error){console.warn('Garage studio reflections are unavailable',error);}
+        finally{room.dispose();bake.dispose();}
         render.domElement.addEventListener('webglcontextlost',event=>{
             event.preventDefault();stage.dataset.ready='false';
         });
