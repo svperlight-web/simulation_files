@@ -27,7 +27,9 @@ function disposeIsland(island){
  g.forEach(x=>x.dispose());m.forEach(x=>x.dispose());t.forEach(x=>x.dispose());
 }
 
+export const STANDARD_MAP='standard';
 export const maps=[
+ {id:STANDARD_MAP,name:'Standard REBUILT',desc:'Competition field · clear lighting · no scenery',icon:'▦',colors:['#263b50','#536273']},
  {id:'winter',name:'Alpine Frost',desc:'Snowy pines · icy blue haze · falling snow',icon:'❄',colors:['#527f9d','#d8edf5']},
  {id:'beach',name:'Coconut Coast',desc:'Turquoise ocean · palms · golden sand',icon:'☀',colors:['#087eaa','#efd199']}
 ];
@@ -46,13 +48,14 @@ export function carpetTexture(renderer){
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer?.capabilities.getMaxAnisotropy()??1);
  return t;
 }
-export function chooseMap(menu,callback){
+export function chooseMap(menu,callback,{themedOnly=false}={}){
  const panel=document.createElement('div');
  panel.style.cssText='position:absolute;inset:0;z-index:5;overflow:auto;background:#111827;padding:clamp(16px,4vw,42px);color:white;border-radius:12px';
  const heading=document.createElement('h1');heading.textContent='Choose your arena';panel.append(heading);
  const sub=document.createElement('p');sub.textContent='Same competition field. A whole new atmosphere.';panel.append(sub);
  const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:24px 0';
  for(const m of maps){
+  if(themedOnly&&m.id===STANDARD_MAP)continue;
   const b=document.createElement('button');b.type='button';
   b.style.cssText='text-align:left;display:flex;flex-direction:column;gap:12px;padding:18px;min-height:170px;border:1px solid #ffffff44;border-radius:12px;color:white;background:linear-gradient(145deg,'+m.colors[0]+','+m.colors[1]+')';
   const icon=document.createElement('span');icon.textContent=m.icon;icon.style.fontSize='38px';
@@ -63,6 +66,7 @@ export function chooseMap(menu,callback){
  panel.append(grid);
  const note=document.createElement('p');note.textContent='Optional: import either GLB once on this device.';
  for(const m of maps){
+  if(m.id===STANDARD_MAP)continue;
   const custom=document.createElement('button');custom.type='button';custom.textContent='Import '+m.name+' (.glb)';
   const picker=document.createElement('input');picker.type='file';picker.accept='.glb,model/gltf-binary';picker.hidden=true;
   custom.onclick=()=>picker.click();
@@ -349,6 +353,18 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
  function apply(id,mode){
   if(id==='worlds')id='winter';
   clear();clock=0;seed=781;
+  if(id===STANDARD_MAP&&mode==='field'){
+   scene.background.set('#1c2735');
+   scene.fog.color.copy(scene.background);scene.fog.density=0;
+   sun.color.set('#fff7ee');sun.intensity=2.55;sun.userData.offset=[-4,13,5];
+   hemi.color.set('#e1ecff');hemi.groundColor.set('#6d7987');hemi.intensity=.89;
+   sun.shadow.radius=2;scene.environmentIntensity=.58;
+   // Surround the existing field with a matte apron. Nothing is added to
+   // the playable geometry, and this branch never loads a custom island.
+   group=new T.Group();group.name='Standard REBUILT apron';scene.add(group);
+   plane(100,-.055,'#273341');
+   return;
+  }
   const indoor=id==='worlds'||mode!=='field';
   scene.background.set(indoor?'#080e20':id==='winter'?'#bfd8e8':'#81c8ec');
   scene.fog.color.copy(scene.background);scene.fog.density=indoor?.027:id==='winter'?.031:.018;

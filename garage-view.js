@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {loadRobot,disposeRobot} from './robot.js?v=41';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadFortField} from './fort-field.js?v=13';
+import {loadFortField} from './fort-field.js?v=14';
 
 const STAND_SECTIONS=[[-11.3,5.45],[-3.77,6.45],[3.77,6.45],[11.3,5.45]];
 function emptyVenue(scene){

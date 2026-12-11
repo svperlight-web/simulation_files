@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="./style.css?v=23">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
-<header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
+<header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
 <section id="match-hud" aria-label="Solo match scoreboard" hidden>
  <div class="match-points"><span id="match-alliance">BLUE · SCORE</span><b id="match-score">0</b></div>
  <div class="match-timing"><span id="match-phase">Get ready</span><b id="match-clock">2:40</b></div>
@@ -46,7 +46,7 @@
  <section data-panel="play">
   <div class="practice-layout">
    <div><p id="current-robot"></p>
-   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Drive the competition layout</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
+   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Standard field · no scenery</span></button><button data-play="themed"><strong>Themed practice</strong><span>Optional snow and beach arenas</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
    <figure class="field-preview" aria-label="Overhead REBUILT layout">
     <div class="field-map"><div class="field-half blue"><i></i><b></b><i></i></div><div class="field-half red"><i></i><b></b><i></i></div></div>
     <figcaption>BLUE ALLIANCE <span>REBUILT FIELD</span> RED ALLIANCE</figcaption>
@@ -111,5 +111,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=75"></script>
+<script type="module" src="./game.js?v=76"></script>
 </html>

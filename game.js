@@ -4,12 +4,12 @@ import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=13';
+import {loadFortField} from './fort-field.js?v=14';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=52';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=53';
 import * as T from 'three';
-import {createEnvironments,carpetTexture} from './environments.js?v=13';
+import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=14';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
@@ -189,7 +189,7 @@ scene.add(contactShadow);
 world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
 let hubLane=0;
-let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
+let mode='sandbox',currentMap=null,arena=null,fieldArt=null,fieldLoad=null;
 let match=null,matchEnabled=false;
 let matchSetup={side:-1,camera:0,spawn:"near"};
 const outsideMatchZone=x=>x*matchSetup.side<HUB_X;
@@ -414,7 +414,7 @@ function localPoint(worldPoint){
     const p=body.translation();
     return vec(worldPoint.x-p.x,worldPoint.y-p.y,worldPoint.z-p.z).applyQuaternion(quat(body).invert());
 }
-function setMode(next,map='winter',options={}){
+function setMode(next,map=STANDARD_MAP,options={}){
     if(next==='match'){
         matchSetup={side:options.side===1?1:-1,camera:[0,1,2].includes(options.camera)?options.camera:0,
             spawn:['near','center','far'].includes(options.spawn)?options.spawn:'near'};
@@ -432,9 +432,11 @@ function setMode(next,map='winter',options={}){
     }
     matchEnabled=next==='match';mode=matchEnabled?'field':next;ground.visible=mode==='sandbox';
     paused=false;releaseControls();$('pause').textContent='Pause';
+    currentMap=mode==='field'?(maps.some(entry=>entry.id===map)?map:STANDARD_MAP):null;
+    $('arena-label').textContent=currentMap?maps.find(entry=>entry.id===currentMap).name:'FUEL SANDBOX';
     const backdrop=mode==='field'?'#111722':'#253447';
     scene.background.set(backdrop);scene.fog.color.set(backdrop);
-    if(!lite)environments.apply(map,mode);
+    if(!lite)environments.apply(currentMap,mode);
     if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showFortField(arena);}
     if(activeModel)setup(activeModel.row);
     resetRound();
@@ -1625,7 +1627,7 @@ function sampledPose(alpha,out,orientation){
     nextRotation.set(q.x,q.y,q.z,q.w);
     orientation.copy(priorRotation).slerp(nextRotation,alpha);
 }
-const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
+const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,arena:currentMap,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
     position:body?.translation(),velocity:body?.linvel(),quality,resolution:renderSize(),batchedDraws:robot?.batchedDraws??0,match:match?.snapshot()??null})};
 window.fieldLab=inspection;
 if(!renderer)showLiteView();

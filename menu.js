@@ -1,8 +1,8 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=5';
+import {garageView} from './garage-view.js?v=6';
 import {capacityRows} from './capacity.js?v=2';
-import {chooseMap,maps} from './environments.js?v=12';
+import {chooseMap,maps,STANDARD_MAP} from './environments.js?v=14';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -57,6 +57,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     const teamBadges=new Set(["581","1114","1425","1678","1690","1706","4915","5000","6328","6800","7769","9072"]);
     const cardById=new Map(),stageMap=$('match-map'),side=$('match-side');
     for(const map of maps)stageMap.add(new Option(map.name,map.id));
+    stageMap.value=STANDARD_MAP;
     side.onchange=()=>preview.setAlliance(Number(side.value));
     function scores(){
         const list=$('personal-scores');list.replaceChildren();
@@ -158,7 +159,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     $('open-menu').onclick=()=>{menu.showModal();pane('home');};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
-    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else if(button.dataset.play==='field'){chooseMap(menu,id=>{play(button.dataset.play,id);menu.close();});}else{play(button.dataset.play);menu.close();}});
+    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else if(button.dataset.play==='themed'){chooseMap(menu,id=>{play('field',id);menu.close();},{themedOnly:true});}else{play(button.dataset.play);menu.close();}});
     $('volume').value=settings.volume;$('deadzone').value=settings.deadzone;
     $('volume').oninput=e=>{settings.volume=Number(e.target.value);save();};
     $('deadzone').oninput=e=>{settings.deadzone=Number(e.target.value);save();};
