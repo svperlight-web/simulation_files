@@ -1,6 +1,6 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=3';
+import {garageView} from './garage-view.js?v=4';
 import {capacityRows} from './capacity.js?v=2';
 import {chooseMap,maps} from './environments.js?v=12';
 const rows=[

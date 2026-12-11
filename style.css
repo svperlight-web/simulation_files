@@ -321,3 +321,7 @@ body[data-match-state=final] #touch-pad{visibility:hidden}
  #main-menu[data-open-pane="robots"] .match-settings label{padding:4px 7px;font-size:.83rem}
  #main-menu[data-open-pane="robots"] .match-settings select{min-height:34px}
 }
+
+#main-menu[data-open-pane="robots"] #robot-stage[data-ready="true"]{background:#101b30}
+#main-menu[data-open-pane="robots"] #robot-stage[data-ready="true"]::before{display:none}
+#main-menu[data-open-pane="robots"] #robot-stage[data-loading="true"] [data-garage-deploy]{opacity:.45;pointer-events:none}

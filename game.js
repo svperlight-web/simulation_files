@@ -7,7 +7,7 @@ import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=50';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=51';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
@@ -1792,6 +1792,9 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     const dt=clamp(raw/1000,0,.065);
     frameMean=response(raw,frameMean,1.2,dt);
     last=now;
+    // The full-screen home and garage cover the gameplay canvas.
+    // Don't render the field twice just to animate the garage preview.
+    if(menuOpen()&&['robots','home'].includes($('main-menu').dataset.openPane)){accum=0;return;}
     const input=control();
     const clockActive=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
     if(match&&clockActive)match.advance(raw/1000);

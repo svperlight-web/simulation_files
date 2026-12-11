@@ -1,69 +1,180 @@
 import * as T from 'three';
 import {loadRobot,disposeRobot} from './robot.js?v=41';
+import {loadFortField} from './fort-field.js?v=13';
+
+const STAND_SECTIONS=[[-11.3,5.45],[-3.77,6.45],[3.77,6.45],[11.3,5.45]];
+function emptyVenue(scene){
+    const box=new T.BoxGeometry(1,1,1), rows=[],seats=[],steps=[],rails=[],walls=[],lights=[];
+    function batch(color,parts,emissive){
+        const mesh=new T.InstancedMesh(box,new T.MeshStandardMaterial({color,roughness:.72,emissive}),parts.length);
+        const dummy=new T.Object3D();
+        parts.forEach(([x,y,z,w,h,d],i)=>{
+            dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+        });
+        mesh.computeBoundingSphere();scene.add(mesh);
+    }
+    for(const side of [-1,1]){
+        for(let n=0;n<9;n++){
+            const y=.20+n*.34,z=side*(6.45+n*.70);
+            for(const [x,w] of STAND_SECTIONS){
+                rows.push([x,y-.12,z,w,.24,.67]);
+                seats.push([x,y+.20,z+side*.13,w-.12,.085,.30]);
+                seats.push([x,y+.36,z+side*.29,w-.12,.18,.064]);
+            }
+            for(const x of [-7.48,0,7.48]){
+                steps.push([x,y-.095,z,1.06,.14,.68]);
+                rails.push([x-.57,y+.38,z,.037,.82,.037]);
+                rails.push([x+.57,y+.38,z,.037,.82,.037]);
+                rails.push([x-.57,y+.82,z,.035,.045,.71]);
+                rails.push([x+.57,y+.82,z,.035,.045,.71]);
+            }
+        }
+        for(let x=-15;x<15;x+=1.15)rails.push([x,.48,side*5.72,.037,.96,.037]);
+        rails.push([0,.97,side*5.72,30,.053,.053]);
+        for(let y=.50;y<8;y+=1.05)walls.push([0,y,side*13.45,34,1.01,.19]);
+        for(let x=-15;x<=15;x+=4.3)rails.push([x,4.2,side*13.26,.16,8.4,.18]);
+    }
+    for(const side of [-1,1])walls.push([side*17,4,0,.20,8.1,27]);
+    for(let x=-14;x<=14;x+=4.7){
+        walls.push([x,7.65,0,.21,.34,27.1]);
+        for(const z of [-10,-5,0,5,10])lights.push([x,7.46,z,.13,.035,1.6]);
+    }
+    batch('#333d52',rows);batch('#104dbb',seats);batch('#53617a',steps);
+    batch('#879cb0',rails);batch('#243449',walls);batch('#8dbfff',lights,'#577dc7');
+    const concourse=new T.Mesh(new T.PlaneGeometry(34,27),new T.MeshStandardMaterial({color:'#273141',roughness:.93}));
+    concourse.rotation.x=-Math.PI/2;concourse.position.y=-.013;scene.add(concourse);
+}
 
 export function garageView(stage,use3D){
-    let render=null,model=null,serial=0,timer=null,held=null,deploy=0,goal=0,motion=0,sizeW=0,sizeH=0;
-    let angle=.66,elevation=.31,alliance=-1;
-    const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,1,.03,24);
-    const lights=new T.HemisphereLight('#e5efff','#8392a1',2.3);
-    const key=new T.DirectionalLight('#fff0dd',2.25);key.position.set(2.5,3.1,1.4);
-    const rim=new T.DirectionalLight('#a6c8ff',1.4);rim.position.set(-2.2,1.45,-2.4);
-    scene.add(lights,key,rim);
-    const contact=new T.Mesh(new T.PlaneGeometry(1.7,1.7),new T.ShaderMaterial({
-        transparent:true,depthWrite:false,
+    let render=null,field=null,fieldRequest=null,model=null,outgoing=null,timer=null,serial=0,held=null;
+    let deploy=0,goal=0,motion=0,slide=0,sizeW=0,sizeH=0,angle=-1.10,elevation=.26,alliance=-1,openNow=false;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const scene=new T.Scene(), camera=new T.PerspectiveCamera(36,1,.08,46);
+    const platform=new T.Group(),touchTarget=new T.Vector3(),delta=new T.Vector3(),cameraLocal=new T.Vector3();
+    scene.background=new T.Color('#111e34');scene.fog=new T.Fog('#111e34',14,35);
+    scene.add(platform);
+    const hemi=new T.HemisphereLight('#e3edff','#8e9ab2',1.26);
+    const sun=new T.DirectionalLight('#fff3db',2.25);sun.position.set(3,8,-5);
+    const rim=new T.DirectionalLight('#8cbaff',.8);rim.position.set(-8,4,5);
+    scene.add(hemi,sun,rim);
+    const shadeGeometry=new T.PlaneGeometry(1.65,1.55);
+    const shadeMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,
         vertexShader:'varying vec2 spot; void main(){spot=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader:'varying vec2 spot; void main(){float a=.72*(1.-smoothstep(.30,1.,length(spot))); gl_FragColor=vec4(.008,.015,.036,a);}'
-    }));
-    contact.rotation.x=-Math.PI/2;contact.position.y=.003;scene.add(contact);
+        fragmentShader:'varying vec2 spot; void main(){float a=.73*(1.-smoothstep(.23,1.,length(spot)));gl_FragColor=vec4(.009,.014,.028,a);}'
+    });
+    emptyVenue(scene);
     const orbit=stage.querySelector('[data-garage-orbit]'),open=stage.querySelector('[data-garage-deploy]');
+    function setPlatform(){
+        platform.position.set(alliance*5.62,0,-alliance*.66);
+        platform.rotation.y=alliance>0?Math.PI:0;
+        platform.updateMatrixWorld(true);
+    }
+    setPlatform();
     function frame(){
-        if(!render||!model||!stage.clientWidth)return;
+        if(!openNow||!render||!model||!stage.clientWidth)return;
         const w=stage.clientWidth,h=stage.clientHeight;
         if(w!==sizeW||h!==sizeH){sizeW=w;sizeH=h;render.setSize(w,h,false);}
         camera.aspect=w/h;camera.updateProjectionMatrix();
-        const distance=Math.max(2.42,2.65/camera.aspect);
-        camera.position.set(distance*Math.cos(angle)*Math.cos(elevation),.35+distance*Math.sin(elevation),
-            distance*Math.sin(angle)*Math.cos(elevation));
-        camera.lookAt(0,.34,0);
+        const distance=Math.max(2.78,2.23/camera.aspect);
+        cameraLocal.set(distance*Math.cos(angle)*Math.cos(elevation),.33+distance*Math.sin(elevation),distance*Math.sin(angle)*Math.cos(elevation));
+        camera.position.copy(platform.localToWorld(cameraLocal));
+        touchTarget.set(0,.32,0);platform.localToWorld(touchTarget);
+        camera.lookAt(touchTarget);
+        field?.userData.fadeOccluders?.(camera.position,touchTarget,1);
         render.render(scene,camera);
     }
     const observer=new ResizeObserver(()=>frame());observer.observe(stage);
-    function clearModel(){
-        if(!model)return;
-        scene.remove(model.wrapper);
-        disposeRobot(model);model=null;
+    function discard(unit){
+        if(!unit)return;
+        unit.wrapper.removeFromParent();unit.shade.removeFromParent();disposeRobot(unit);
+    }
+    function pose(unit,xyz){
+        unit.wrapper.position.copy(xyz);
+        unit.shade.position.set(xyz.x,.003,xyz.z);
+    }
+    const rest=new T.Vector3();
+    function attach(next){
+        next.shade=new T.Mesh(shadeGeometry,shadeMaterial);
+        next.shade.rotation.x=-Math.PI/2;
+        platform.add(next.shade,next.wrapper);
+        next.setAlliance(alliance);
+        pose(next,rest);
+    }
+    function setVisual(next){
+        cancelAnimationFrame(slide);
+        discard(outgoing);outgoing=model;model=next;attach(model);
+        stage.dataset.visibleTeam=next.row.id;stage.dataset.ready='true';
+        if(reduced.matches){
+            discard(outgoing);outgoing=null;stage.dataset.moving='false';apply();return;
+        }
+        const distance=Math.max(1.42,Math.min(2.95,stage.clientWidth/Math.max(1,stage.clientHeight)*1.19));
+        const side=new T.Vector3(Math.sin(angle),0,-Math.cos(angle)).multiplyScalar(distance);
+        const old=outgoing?.wrapper.position.clone(),now=performance.now();
+        pose(model,side);stage.dataset.moving='true';apply();
+        function animate(time){
+            if(!openNow||model!==next)return;
+            const t=T.MathUtils.clamp((time-now)/540,0,1);
+            const f=t*t*(3-2*t);
+            pose(model,delta.copy(side).multiplyScalar(1-f));
+            if(outgoing)pose(outgoing,delta.copy(old).addScaledVector(side,-f));
+            if(t<1)slide=requestAnimationFrame(animate);
+            else{
+                discard(outgoing);outgoing=null;stage.dataset.moving='false';
+                pose(model,rest);
+            }
+            frame();
+        }
+        slide=requestAnimationFrame(animate);
+    }
+    function ensureRenderer(){
+        if(render)return;
+        render=new T.WebGLRenderer({antialias:true,powerPreference:'low-power'});
+        render.setPixelRatio(Math.min(devicePixelRatio||1,1.45));
+        render.toneMapping=T.ACESFilmicToneMapping;render.toneMappingExposure=1.08;
+        render.domElement.setAttribute('aria-label','3D robot preview on the REBUILT field');
+        orbit.append(render.domElement);
+        render.domElement.addEventListener('webglcontextlost',event=>{
+            event.preventDefault();stage.dataset.ready='false';
+        });
+        render.domElement.addEventListener('webglcontextrestored',()=>{
+            if(model&&openNow&&field){stage.dataset.ready='true';frame();}
+        });
+    }
+    function readyField(){
+        if(!fieldRequest)fieldRequest=loadFortField(render).then(sceneField=>{
+            field=sceneField;scene.add(field);stage.dataset.field='ready';
+            return field;
+        },error=>{fieldRequest=null;throw error;});
+        return fieldRequest;
     }
     function show(row){
         const ticket=++serial;
-        clearTimeout(timer);clearModel();
-        stage.dataset.ready='false';
-        cancelAnimationFrame(motion);deploy=goal=0;open.textContent='Deploy intake';open.setAttribute('aria-pressed','false');
-        if(!use3D())return;
+        openNow=true;clearTimeout(timer);cancelAnimationFrame(motion);
+        if(!use3D()){
+            stage.dataset.ready='false';return;
+        }
+        stage.dataset.loading='true';
         timer=setTimeout(async()=>{
-            let next;
             try{
-                if(!render){
-                    render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
-                    render.setPixelRatio(Math.min(devicePixelRatio||1,1.45));
-                    render.setClearColor(0,0);
-                    render.toneMapping=T.ACESFilmicToneMapping;render.toneMappingExposure=1.12;
-                    render.domElement.setAttribute('aria-label','Interactive 3D robot preview');
-                    orbit.append(render.domElement);
-                    render.domElement.addEventListener('webglcontextlost',event=>{
-                        event.preventDefault();stage.dataset.ready='false';
-                    });
-                }
-                next=await loadRobot(row);
-                if(ticket!==serial){disposeRobot(next);return;}
-                model=next;scene.add(model.wrapper);
-                model.setAlliance(alliance);
-                apply();
-                stage.dataset.ready='true';
+                ensureRenderer();
+                // Wait for actual field geometry before putting a robot on the
+                // stage. Until then the existing poster remains the fallback.
+                await readyField();
+                if(ticket!==serial||!openNow)return;
+                const next=await loadRobot(row);
+                if(ticket!==serial||!openNow){disposeRobot(next);return;}
+                deploy=goal=0;open.textContent='Deploy intake';open.setAttribute('aria-pressed','false');
+                setVisual(next);
             }catch(error){
-                if(ticket===serial)stage.dataset.ready='false';
+                if(ticket===serial){
+                    cancelAnimationFrame(slide);discard(model);discard(outgoing);model=outgoing=null;
+                    stage.dataset.ready='false';stage.dataset.moving='false';delete stage.dataset.visibleTeam;
+                }
                 console.warn('Garage is using the still poster',error);
+            }finally{
+                if(ticket===serial)stage.dataset.loading='false';
             }
-        },160);
+        },130);
     }
     function apply(){
         model?.apply({deploy,secondaryDeploy:deploy,hopper:deploy,netFabric:null,
@@ -71,7 +182,10 @@ export function garageView(stage,use3D){
         frame();
     }
     function hide(){
-        clearTimeout(timer);cancelAnimationFrame(motion);serial++;clearModel();stage.dataset.ready='false';
+        openNow=false;clearTimeout(timer);cancelAnimationFrame(motion);cancelAnimationFrame(slide);serial++;
+        discard(model);discard(outgoing);model=outgoing=null;held=null;
+        stage.dataset.ready='false';stage.dataset.loading='false';stage.dataset.moving='false';
+        delete stage.dataset.visibleTeam;
     }
     orbit.addEventListener('pointerdown',event=>{
         if(!model)return;
@@ -80,20 +194,19 @@ export function garageView(stage,use3D){
     });
     orbit.addEventListener('pointermove',event=>{
         if(!held||!model)return;
-        angle-=(event.clientX-held.x)*.012;
-        elevation=T.MathUtils.clamp(elevation+(event.clientY-held.y)*.008,-.12,.92);
+        angle-=(event.clientX-held.x)*.011;
+        elevation=T.MathUtils.clamp(elevation+(event.clientY-held.y)*.008,.12,.87);
         held={x:event.clientX,y:event.clientY};
         frame();
     });
     for(const name of ['pointerup','pointercancel','lostpointercapture'])
         orbit.addEventListener(name,()=>held=null);
     open.onclick=()=>{
-        if(!model)return;
-        goal=1-goal;
-        open.textContent=goal?'Stow intake':'Deploy intake';
+        if(!model||stage.dataset.loading==='true')return;
+        goal=1-goal;open.textContent=goal?'Stow intake':'Deploy intake';
         open.setAttribute('aria-pressed',String(Boolean(goal)));
         cancelAnimationFrame(motion);
-        if(matchMedia('(prefers-reduced-motion: reduce)').matches){deploy=goal;apply();return;}
+        if(reduced.matches){deploy=goal;apply();return;}
         const start=performance.now(),from=deploy,ticket=serial;
         function animate(now){
             if(!model||ticket!==serial)return;
@@ -103,5 +216,9 @@ export function garageView(stage,use3D){
         }
         motion=requestAnimationFrame(animate);
     };
-    return {show,hide,setAlliance(side){alliance=side;model?.setAlliance(side);frame();}};
+    if(new URLSearchParams(location.search).has('verify')){
+        stage.inspectGarage=()=>({team:model?.row.id,position:model?.wrapper.position.toArray(),field:field?.name,
+            ground:platform.position.y,retiring:outgoing?.row.id,camera:camera.position.toArray()});
+    }
+    return {show,hide,setAlliance(side){alliance=side;setPlatform();model?.setAlliance(side);outgoing?.setAlliance(side);frame();}};
 }
