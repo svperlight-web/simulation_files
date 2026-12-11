@@ -1,3 +1,4 @@
+import {createSoloMatch,matchTime} from './match-mode.js?v=1';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=1';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
@@ -6,7 +7,7 @@ import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=47';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=48';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
@@ -189,6 +190,50 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
 let hubLane=0;
 let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
+let match=null,matchEnabled=false;
+const board=$('match-hud'),countdown=$('match-countdown'),results=$('match-results'),matchTools=$('match-tools');
+matchTools.onclick=()=>{
+    const open=matchTools.getAttribute('aria-expanded')!=='true';
+    matchTools.setAttribute('aria-expanded',String(open));
+    document.body.toggleAttribute('data-match-tools',open);
+};
+const scoreNodes=['score','phase','clock','hub','shift-time','final-score','best'].map(key=>$('match-'+key));
+const setLabel=(node,value)=>{const label=String(value);if(node.textContent!==label)node.textContent=label;};
+function updateMatchHud(){
+    board.hidden=!match;
+    if(!match){countdown.hidden=results.hidden=true;delete document.body.dataset.matchState;return;}
+    const info=match.snapshot(),final=info.key==='final';
+    if(document.body.dataset.matchState!==info.key)document.body.dataset.matchState=info.key;
+    setLabel(scoreNodes[0],info.score);setLabel(scoreNodes[1],info.label);
+    setLabel(scoreNodes[2],matchTime(info.clock));
+    setLabel(scoreNodes[3],info.key==='ready'?'Stand by':final?'Final':info.hub?'Active':'Closed');
+    setLabel(scoreNodes[4],info.closedShot&&!final?'No point':info.key.startsWith('shift-')?matchTime(info.remaining):'');
+    const hubState=info.hub?'active':'inactive';
+    if(board.dataset.hub!==hubState)board.dataset.hub=hubState;
+    countdown.hidden=info.key!=='ready';
+    if(!countdown.hidden)setLabel(countdown,Math.ceil(info.remaining));
+    const showFinal=final&&!menuOpen();
+    if(showFinal&&results.hidden){
+        setLabel(scoreNodes[5],info.score);
+        setLabel(scoreNodes[6],info.newBest?'New personal best':'Personal best: '+info.best);
+    }
+    results.hidden=!showFinal;
+}
+function resetRound(){
+    match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id):null;
+    matchTools.setAttribute('aria-expanded','false');document.body.removeAttribute('data-match-tools');
+    $('reset').textContent=match?'Restart match':mode==='field'?'Reset field':'Reset sandbox';
+    updateMatchHud();
+}
+function replayRound(){
+    if(loading||!activeModel)return;
+    paused=false;releaseControls();$('pause').textContent='Pause';
+    setup(activeModel.row);resetRound();status.textContent='';accum=0;
+}
+$('match-replay').onclick=replayRound;
+$('match-menu').onclick=()=>$('open-menu').click();
+$('main-menu').addEventListener('close',updateMatchHud);
+
 function showFortField(currentArena){
     if(lite)return;
     fieldLoad??=loadFortField(renderer)
@@ -373,12 +418,14 @@ function setMode(next,map='winter'){
         for(const material of new Set(arena.group.children.map(node=>node.material)))if(material!==fieldMat)material.dispose();
         arena=null;
     }
-    mode=next;ground.visible=mode==='sandbox';
+    matchEnabled=next==='match';mode=matchEnabled?'field':next;ground.visible=mode==='sandbox';
+    paused=false;releaseControls();$('pause').textContent='Pause';
     const backdrop=mode==='field'?'#111722':'#253447';
     scene.background.set(backdrop);scene.fog.color.set(backdrop);
     if(!lite)environments.apply(map,mode);
     if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showFortField(arena);}
     if(activeModel)setup(activeModel.row);
+    resetRound();
     $('status').textContent=loading?'Loading robot…':'';
 }
 function setup(row){
@@ -1066,6 +1113,7 @@ function intakeFuel(routes){
     }
 }
 function aimedHub(position){
+    if(match)return hubTarget(position,-1);
     // Keep the lock near midfield until the robot crosses to the other side.
     if(Math.abs(position.x)>.40)activeModel.hubSide=Math.sign(position.x);
     return hubTarget(position,activeModel.hubSide??-1);
@@ -1438,6 +1486,9 @@ function hubLaunchVelocity(muzzle,target,flight){
     return {x:(target.x-muzzle.x)/travel,y:(target.y-muzzle.y+drop)/travel,z:(target.z-muzzle.z)/travel};
 }
 function tick(cmd){
+    if(match&&!match.playable)return;
+    // In solo practice, shooting from outside the blue zone acts as a pass.
+    if(match&&cmd.shoot&&body.translation().x>-HUB_X)cmd={...cmd,shoot:false,pass:true};
     drive(cmd,STEP);
     feed(STEP,cmd);
     if(mode==='field'){
@@ -1495,6 +1546,7 @@ function tick(cmd){
             const entry=hubEntry(b.preHub,b.body.translation(),RADIUS);
             b.preHub=null;
             if(entry){
+                match?.enterHub(entry.side);
                 b.hub=entry;b.hubLane=hubLane++;b.hubTime=0;b.state='hub';
                 b.collider.setCollisionGroups(0);
                 b.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
@@ -1531,7 +1583,7 @@ async function selectRobot(row) {
         if(ticket!==request){disposeRobot(next);return;}
         if(robot){scene.remove(robot.wrapper);disposeRobot(robot);}
         robot=next;scene.add(robot.wrapper);
-        setup(row);
+        setup(row);resetRound();
         loading=false;status.textContent='';
         $('active-robot').textContent=row.id+' · '+row.name;
         window.fieldLab.ready=true;
@@ -1540,10 +1592,11 @@ async function selectRobot(row) {
         if(ticket===request)status.textContent='Could not load robot '+row.id+'. Try another.';
     }
 }
-$('reset').onclick=()=>{if(!loading&&activeModel){setup(activeModel.row);status.textContent='';accum=0;}};
+$('reset').onclick=replayRound;
 const focus=vec(),camAt=vec(),focusGoal=vec(),lookGoal=vec(),cameraGoal=vec(),camOffset=vec(),ahead=vec();
 const priorPosition=vec(),priorRotation=new T.Quaternion(),nextRotation=new T.Quaternion();
 let visualBody=null,accum=0,last=performance.now(),report=0,frameMean=16;
+document.addEventListener("visibilitychange",()=>{last=performance.now();accum=0;});
 function capturePose(){
     if(!body)return;
     const p=body.translation(),q=body.rotation();
@@ -1557,7 +1610,7 @@ function sampledPose(alpha,out,orientation){
     orientation.copy(priorRotation).slerp(nextRotation,alpha);
 }
 const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
-    position:body?.translation(),velocity:body?.linvel(),quality,resolution:renderSize(),batchedDraws:robot?.batchedDraws??0})};
+    position:body?.translation(),velocity:body?.linvel(),quality,resolution:renderSize(),batchedDraws:robot?.batchedDraws??0,match:match?.snapshot()??null})};
 window.fieldLab=inspection;
 if(!renderer)showLiteView();
 renderer?.domElement.addEventListener('webglcontextlost',event=>{
@@ -1570,6 +1623,7 @@ const manualPhysics=verify&&query.has('manual');
 let lastLaunch=null,peakParallel=0;
 const testExits=[];
 if(verify){
+    inspection.advanceMatch=dt=>{match?.advance(dt);updateMatchHud();return match?.snapshot();};
     inspection.poseSample=(cmd)=>{
         const p=vec(),q=new T.Quaternion();
         capturePose();tick(cmd);
@@ -1723,7 +1777,10 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     frameMean=response(raw,frameMean,1.2,dt);
     last=now;
     const input=control();
-    const playing=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
+    const clockActive=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
+    if(match&&clockActive)match.advance(raw/1000);
+    if(match)updateMatchHud();
+    const playing=clockActive&&(!match||match.playable);
     if(playing){
         if(visualBody!==body)capturePose();
         accum+=dt;
@@ -1732,7 +1789,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     if(robot&&body){
         const {position:p,quaternion:rotation}=robot.wrapper;
         sampledPose(playing&&!lite?clamp(accum/STEP,0,1):1,p,rotation);
-        robot.setAlliance?.(mode==='field'?(activeModel.hubSide??-1):0);
+        robot.setAlliance?.(mode==='field'?(match?-1:activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(focusGoal.set(p.x,.30,p.z),1-Math.exp(-7.0*dt));
         if(freeCamera.active){
@@ -1800,5 +1857,5 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
 });
 const roster=await (await fetch('./fleet.json?v=18')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
-initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode});
+initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode,canPreview:()=>Boolean(renderer&&!lite)});
 await selectRobot(initial);

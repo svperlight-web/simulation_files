@@ -4,12 +4,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=19">
+<link rel="stylesheet" href="./style.css?v=20">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b>FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
+<section id="match-hud" aria-label="Solo match scoreboard" hidden>
+ <div class="match-points"><span>BLUE · SCORE</span><b id="match-score">0</b></div>
+ <div class="match-timing"><span id="match-phase">Get ready</span><b id="match-clock">2:40</b></div>
+ <div class="match-hub"><span>YOUR HUB</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div>
+</section>
+<div id="match-countdown" aria-live="polite" hidden></div>
+<section id="match-results" aria-labelledby="match-result-title" hidden>
+ <small>REBUILT · SOLO MATCH</small><h2 id="match-result-title">Match complete</h2>
+ <div><b id="match-final-score">0</b><span>POINTS</span></div>
+ <p id="match-best"></p><div class="match-actions"><button id="match-replay">Play again</button><button id="match-menu">Back to menu</button></div>
+</section>
 <aside>
  <button id="open-menu">Menu</button><span id="active-robot"></span>
+ <button id="match-tools" aria-expanded="false">Tools</button>
  <button id="reset">Reset sandbox</button>
  <button id="camera">Chase camera</button>
  <button id="free-camera" aria-pressed="false" aria-describedby="free-camera-help">Free camera</button>
@@ -27,18 +39,35 @@
 <div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button><button aria-label="Open hopper" data-touch="hopper">Open</button></div></div>
 <dialog id="main-menu" aria-labelledby="menu-title">
  <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
- <nav aria-label="Menu"><button data-pane="play">Practice</button><button data-pane="robots">Robot garage</button><button data-pane="settings">Settings</button></nav>
+ <nav aria-label="Menu"><button data-pane="play">Play</button><button data-pane="robots">Robot garage</button><button data-pane="settings">Settings</button></nav>
  <section data-panel="play">
   <div class="practice-layout">
    <div><p id="current-robot"></p>
-   <div class="mode-grid"><button data-play="field"><strong>REBUILT practice</strong><span>Drive the competition layout</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
+   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Drive the competition layout</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
    <figure class="field-preview" aria-label="Overhead REBUILT layout">
     <div class="field-map"><div class="field-half blue"><i></i><b></b><i></i></div><div class="field-half red"><i></i><b></b><i></i></div></div>
     <figcaption>BLUE ALLIANCE <span>REBUILT FIELD</span> RED ALLIANCE</figcaption>
    </figure>
   </div>
  </section>
- <section data-panel="robots" hidden><div class="garage-layout"><div id="garage"></div><div id="robot-spec" aria-live="polite"></div></div></section>
+ <section data-panel="robots" hidden>
+  <div class="showcase-head"><div><small>REBUILT · THE FLEET</small><h2>Select your robot</h2></div><span id="garage-count"></span></div>
+  <div class="showcase-main">
+   <div id="robot-stage" data-ready="false">
+    <div id="robot-poster" aria-hidden="true"></div><div data-garage-orbit></div>
+    <div class="stage-label"><span>INSPECTION BAY</span><button type="button" data-garage-deploy aria-pressed="false">Deploy intake</button></div>
+   </div>
+   <div class="showcase-details">
+    <div id="robot-spec"></div>
+    <div class="showcase-actions"><button id="robot-confirm" type="button">Select robot</button><button id="robot-start" type="button">Start solo match</button></div>
+    <p id="robot-locked" aria-live="polite"></p>
+   </div>
+  </div>
+  <div class="showcase-roster">
+   <div class="roster-heading"><span>ROBOT ROSTER</span><div><button id="robot-prev" type="button" aria-label="Previous robot">‹</button><button id="robot-next" type="button" aria-label="Next robot">›</button></div></div>
+   <div id="garage" aria-label="Robot roster"></div>
+  </div>
+ </section>
  <section data-panel="settings" hidden>
   <div class="device-options">
    <div class="graphics-preset">
@@ -72,5 +101,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=70"></script>
+<script type="module" src="./game.js?v=71"></script>
 </html>

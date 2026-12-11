@@ -1,5 +1,6 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
+import {garageView} from './garage-view.js?v=1';
 import {capacityRows} from './capacity.js?v=2';
 import {chooseMap} from './environments.js?v=12';
 const rows=[
@@ -29,6 +30,8 @@ function pane(name){
         tab.setAttribute('aria-pressed',String(tab.dataset.pane===name));
     }
     for(const panel of menu.querySelectorAll('[data-panel]'))panel.hidden=panel.dataset.panel!==name;
+    menu.dataset.openPane=name;
+    menu.dispatchEvent(new CustomEvent('panechange',{detail:name}));
     rebuild();
 }
 function rebuild(){
@@ -48,47 +51,92 @@ function rebuild(){
         container.append(row);
     }
 }
-export function initMenu({roster,selected,choose,play}){
-    let selectedId=selected;
-    for(const entry of roster){
-        const button=document.createElement('button');
-        button.className='robot-choice';
-        const number=document.createElement('strong');number.textContent=entry.id;
-        button.append(number,document.createTextNode(entry.name));
-        button.onclick=()=>{selectedId=entry.id;choose(entry);mark();};
-        $('garage').append(button);button.dataset.team=entry.id;
+export function initMenu({roster,selected,choose,play,canPreview}){
+    let selectedId=selected,draftId=selected,previewed=null;
+    const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview);
+    const cardById=new Map();
+    function sprite(node,i){
+        node.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';
     }
-    function mark(){
-        for(const button of $('garage').children)button.setAttribute('aria-pressed',String(button.dataset.team===selectedId));
-        const entry=roster.find(item=>item.id===selectedId);
-        $('current-robot').textContent=entry.id+' · '+entry.name;
-        const profile=shooterProfile(entry.id);
-        const spec=$('robot-spec');
-        const heading=document.createElement('h2');heading.textContent=entry.name;
+    for(const [i,entry] of roster.entries()){
+        const button=document.createElement('button');
+        button.type='button';button.className='robot-choice';button.dataset.team=entry.id;
+        const icon=document.createElement('span');icon.className='roster-thumb';icon.setAttribute('aria-hidden','true');sprite(icon,i);
+        const label=document.createElement('span');label.className='roster-team';label.textContent=entry.id;
+        const title=document.createElement('span');title.className='roster-name';title.textContent=entry.name;
+        button.append(icon,label,title);button.onclick=()=>browse(entry.id);
+        rail.append(button);cardById.set(entry.id,button);
+    }
+    function selectedStatus(){
+        for(const [id,button] of cardById){
+            button.setAttribute('aria-pressed',String(id===draftId));
+            button.dataset.equipped=String(id===selectedId);
+        }
+        $('robot-confirm').textContent=draftId===selectedId?'Selected':'Select robot';
+        $('robot-confirm').disabled=draftId===selectedId;
+        const locked=roster.find(row=>row.id===selectedId);
+        $('current-robot').textContent=locked.id+' · '+locked.name;
+        $('robot-locked').textContent='Selected: '+locked.id+' · '+locked.name;
+    }
+    function browse(id,focus=false){
+        draftId=id;
+        const i=roster.findIndex(item=>item.id===draftId),entry=roster[i],profile=shooterProfile(entry.id);
+        selectedStatus();sprite($('robot-poster'),i);
+        $('garage-count').textContent=String(i+1).padStart(2,'0')+' / '+roster.length;
+        stage.setAttribute('aria-label',entry.name+' preview');
+        const badge=document.createElement('small');badge.textContent='TEAM '+entry.id;
+        const heading=document.createElement('h3');heading.textContent=entry.name;
+        const metrics=document.createElement('div');metrics.className='showcase-metrics';
+        for(const [label,value] of [['Launcher',profile.type],['Fire rate',profile.bps+' / sec'],['Drive speed',DRIVE_SPEED.toFixed(1)+' m/s']]){
+            const stat=document.createElement('div'), number=document.createElement('b'),short=document.createElement('small');
+            number.textContent=value;short.textContent=label;stat.append(number,short);metrics.append(stat);
+        }
+        const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Robot details';
         const list=document.createElement('dl');
         for(const [label,value,reference] of [
-            ['Launcher',profile.type],['Exit lanes',profile.muzzles.length],
-            ['Fire-rate target',profile.bps+' balls/s'],['Rate basis',profile.bpsSource,profile.bpsReference],
-            ...capacityRows(entry.id),
-            ['Drive target',DRIVE_SPEED.toFixed(2)+' m/s'],
-            ['Acceleration target',DRIVE_ACCELERATION.toFixed(2)+' m/s²']
+            ['Exit lanes',profile.muzzles.length],['Rate basis',profile.bpsSource,profile.bpsReference],
+            ...capacityRows(entry.id),['Acceleration',DRIVE_ACCELERATION.toFixed(1)+' m/s²']
         ]){
-            const dt=document.createElement('dt'),dd=document.createElement('dd');
-            dt.textContent=label;
+            const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;
             if(reference){
-                const link=document.createElement('a');
-                link.href=reference;link.target='_blank';link.rel='noopener';
-                link.textContent=value;link.style.color='inherit';
-                dd.append(link);
+                const link=document.createElement('a');link.href=reference;link.target='_blank';link.rel='noopener';link.textContent=value;dd.append(link);
             }else dd.textContent=value;
             list.append(dt,dd);
         }
-        spec.replaceChildren(heading,list);
+        details.append(summary,list);$('robot-spec').replaceChildren(badge,heading,metrics,details);
+        if(selectedPane==='robots'&&menu.open){
+            const card=cardById.get(id);
+            rail.scrollLeft+=card.offsetLeft-rail.offsetLeft-rail.scrollLeft-(rail.clientWidth-card.offsetWidth)/2;
+            if(previewed!==id){previewed=id;preview.show(entry);}
+            if(focus)card.focus({preventScroll:true});
+        }
     }
-    $('open-menu').onclick=()=>{pane(selectedPane);menu.showModal();};
+    function shift(by,focus=false){
+        const i=roster.findIndex(e=>e.id===draftId);
+        browse(roster[(i+by+roster.length)%roster.length].id,focus);
+    }
+    function confirm(){
+        if(draftId!==selectedId){
+            selectedId=draftId;
+            choose(roster.find(e=>e.id===selectedId));selectedStatus();
+        }
+    }
+    $('robot-prev').onclick=()=>shift(-1);$('robot-next').onclick=()=>shift(1);
+    rail.addEventListener('keydown',event=>{
+        if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
+        event.preventDefault();shift(event.key==='ArrowRight'?1:-1,true);
+    });
+    $('robot-confirm').onclick=confirm;
+    $('robot-start').onclick=()=>chooseMap(menu,id=>{confirm();play('match',id);menu.close();});
+    menu.addEventListener('panechange',event=>{
+        if(event.detail==='robots')browse(draftId);
+        else {previewed=null;preview.hide();}
+    });
+    menu.addEventListener('close',()=>{previewed=null;preview.hide();draftId=selectedId;});
+    $('open-menu').onclick=()=>{menu.showModal();pane(selectedPane);};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
-    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='field'){chooseMap(menu,id=>{play('field',id);menu.close();});}else{play(button.dataset.play);menu.close();}});
+    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else if(button.dataset.play==='field'){chooseMap(menu,id=>{play(button.dataset.play,id);menu.close();});}else{play(button.dataset.play);menu.close();}});
     $('volume').value=settings.volume;$('deadzone').value=settings.deadzone;
     $('volume').oninput=e=>{settings.volume=Number(e.target.value);save();};
     $('deadzone').oninput=e=>{settings.deadzone=Number(e.target.value);save();};
@@ -101,7 +149,7 @@ export function initMenu({roster,selected,choose,play}){
         if(e.code!=='Escape'&&e.code!=='Tab')settings.bindings[id]={...settings.bindings[id],key:e.code};
         rebuild();save();
     });
-    mark();save();pane('play');
+    browse(selectedId);save();pane('play');
     if(!location.search.includes('verify'))menu.showModal();
 }
 let audio;
