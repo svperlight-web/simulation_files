@@ -10,7 +10,7 @@ export function matchTime(seconds){
     const s=Math.ceil(Math.max(0,seconds)-1e-8);
     return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 }
-export function createSoloMatch(team,random=Math.random){
+export function createSoloMatch(team,random=Math.random,side=-1){
     let time=-3,score=0,auto=0,closedOnTie=random()<.5,lastMiss=-Infinity;
     const key='fuel-lab-solo-best-'+team;
     let best=0,newBest=false;
@@ -22,9 +22,9 @@ export function createSoloMatch(team,random=Math.random){
         for(const [key,label,duration] of phases){
             end+=duration;
             if(time<end){
-                const blueClosesFirst=auto>0||closedOnTie;
+                const ownHubClosesFirst=auto>0||closedOnTie;
                 const shift=key.startsWith('shift-')?Number(key.at(-1)):0;
-                return {key,label,remaining:end-time,hub:!shift||(shift%2===1)!==blueClosesFirst};
+                return {key,label,remaining:end-time,hub:!shift||(shift%2===1)!==ownHubClosesFirst};
             }
         }
     }
@@ -38,8 +38,8 @@ export function createSoloMatch(team,random=Math.random){
                 try{localStorage.setItem(key,String(best));}catch{}
             }
         },
-        enterHub(side){
-            if(side!==-1||!this.playable)return false;
+        enterHub(scoredSide){
+            if(scoredSide!==side||!this.playable)return false;
             const now=phase();
             if(!now.hub){lastMiss=time;return false;}
             if(now.key==='auto')auto++;

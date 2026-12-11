@@ -1,15 +1,15 @@
 // Keep the version and the static module URLs in step with index.html.
-const cacheName='fuel-lab-offline-71-match';
+const cacheName='fuel-lab-offline-72-menu';
 const scope=self.registration.scope;
 const home=new URL('./',scope).href;
 const index=new URL('index.html',scope).href;
 const marker=new URL('offline-complete',scope).href;
 const remoteField='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
 const urls=[
-    'index.html','style.css?v=20','game.js?v=71','three.module.js','rapier.js','render-quality.js?v=1','match-mode.js?v=1','garage-view.js?v=1','robot-showcase.webp?v=1',
+    'index.html','style.css?v=21','game.js?v=72','three.module.js','rapier.js','render-quality.js?v=1','match-mode.js?v=2','garage-view.js?v=2','robot-showcase.webp?v=1','menu-field.webp?v=1',
     'fuel-flow.js?v=26','hopper-floor.js?v=2','hopper-net.js?v=4','hub.js?v=3','hub.js?v=2',
     'field-fuel.js?v=2','fort-field.js?v=13','shooters.js?v=18','arena.js?v=27',
-    'menu.js?v=48','environments.js?v=12','environments.js?v=13','RoomEnvironment.js','robot.js?v=41','physics.js?v=25','lite-view.js?v=6','free-camera.js?v=1',
+    'menu.js?v=49','environments.js?v=12','environments.js?v=13','RoomEnvironment.js','robot.js?v=41','physics.js?v=25','lite-view.js?v=6','free-camera.js?v=1',
     'offline.js?v=1','capacity.js?v=2','fleet.json?v=18','GLTFLoader.js','BufferGeometryUtils.js','meshopt_decoder.module.js',
     'hopper-fabric.glb',...['581','1114','1425','1678','1690','1706','4915','5000','6328','6800','7769','9072'].map(id=>id+'.glb?v=3')
 ].map(path=>new URL(path,scope).href);

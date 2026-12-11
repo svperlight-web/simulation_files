@@ -2,8 +2,8 @@ import * as T from 'three';
 import {loadRobot,disposeRobot} from './robot.js?v=41';
 
 export function garageView(stage,use3D){
-    let render=null,model=null,serial=0,timer=null,held=null,deploy=0;
-    let angle=.66,elevation=.31;
+    let render=null,model=null,serial=0,timer=null,held=null,deploy=0,goal=0,motion=0,sizeW=0,sizeH=0;
+    let angle=.66,elevation=.31,alliance=-1;
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,1,.03,24);
     const lights=new T.HemisphereLight('#e5efff','#8392a1',2.3);
     const key=new T.DirectionalLight('#fff0dd',2.25);key.position.set(2.5,3.1,1.4);
@@ -13,9 +13,9 @@ export function garageView(stage,use3D){
     function frame(){
         if(!render||!model||!stage.clientWidth)return;
         const w=stage.clientWidth,h=stage.clientHeight;
-        render.setSize(w,h,false);
+        if(w!==sizeW||h!==sizeH){sizeW=w;sizeH=h;render.setSize(w,h,false);}
         camera.aspect=w/h;camera.updateProjectionMatrix();
-        const distance=Math.max(2.67,2.82/camera.aspect);
+        const distance=Math.max(2.42,2.65/camera.aspect);
         camera.position.set(distance*Math.cos(angle)*Math.cos(elevation),.35+distance*Math.sin(elevation),
             distance*Math.sin(angle)*Math.cos(elevation));
         camera.lookAt(0,.34,0);
@@ -31,7 +31,7 @@ export function garageView(stage,use3D){
         const ticket=++serial;
         clearTimeout(timer);clearModel();
         stage.dataset.ready='false';
-        deploy=0;open.textContent='Deploy intake';open.setAttribute('aria-pressed','false');
+        cancelAnimationFrame(motion);deploy=goal=0;open.textContent='Deploy intake';open.setAttribute('aria-pressed','false');
         if(!use3D())return;
         timer=setTimeout(async()=>{
             let next;
@@ -50,7 +50,7 @@ export function garageView(stage,use3D){
                 next=await loadRobot(row);
                 if(ticket!==serial){disposeRobot(next);return;}
                 model=next;scene.add(model.wrapper);
-                model.setAlliance(-1);
+                model.setAlliance(alliance);
                 apply();
                 stage.dataset.ready='true';
             }catch(error){
@@ -65,7 +65,7 @@ export function garageView(stage,use3D){
         frame();
     }
     function hide(){
-        clearTimeout(timer);serial++;clearModel();stage.dataset.ready='false';
+        clearTimeout(timer);cancelAnimationFrame(motion);serial++;clearModel();stage.dataset.ready='false';
     }
     orbit.addEventListener('pointerdown',event=>{
         if(!model)return;
@@ -83,10 +83,19 @@ export function garageView(stage,use3D){
         orbit.addEventListener(name,()=>held=null);
     open.onclick=()=>{
         if(!model)return;
-        deploy=1-deploy;
-        open.textContent=deploy?'Stow intake':'Deploy intake';
-        open.setAttribute('aria-pressed',String(Boolean(deploy)));
-        apply();
+        goal=1-goal;
+        open.textContent=goal?'Stow intake':'Deploy intake';
+        open.setAttribute('aria-pressed',String(Boolean(goal)));
+        cancelAnimationFrame(motion);
+        if(matchMedia('(prefers-reduced-motion: reduce)').matches){deploy=goal;apply();return;}
+        const start=performance.now(),from=deploy,ticket=serial;
+        function animate(now){
+            if(!model||ticket!==serial)return;
+            const t=T.MathUtils.clamp((now-start)/390,0,1);
+            deploy=T.MathUtils.lerp(from,goal,t*t*(3-2*t));apply();
+            if(t<1)motion=requestAnimationFrame(animate);
+        }
+        motion=requestAnimationFrame(animate);
     };
-    return {show,hide};
+    return {show,hide,setAlliance(side){alliance=side;model?.setAlliance(side);frame();}};
 }

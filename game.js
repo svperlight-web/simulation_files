@@ -1,4 +1,4 @@
-import {createSoloMatch,matchTime} from './match-mode.js?v=1';
+import {createSoloMatch,matchTime} from './match-mode.js?v=2';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=1';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
@@ -7,7 +7,7 @@ import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=13';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=48';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=49';
 import * as T from 'three';
 import {createEnvironments,carpetTexture} from './environments.js?v=13';
 import R from './rapier.js';
@@ -191,6 +191,8 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
 let hubLane=0;
 let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
 let match=null,matchEnabled=false;
+let matchSetup={side:-1,camera:0,spawn:"near"};
+const outsideMatchZone=x=>x*matchSetup.side<HUB_X;
 const board=$('match-hud'),countdown=$('match-countdown'),results=$('match-results'),matchTools=$('match-tools');
 matchTools.onclick=()=>{
     const open=matchTools.getAttribute('aria-expanded')!=='true';
@@ -207,7 +209,10 @@ function updateMatchHud(){
     setLabel(scoreNodes[0],info.score);setLabel(scoreNodes[1],info.label);
     setLabel(scoreNodes[2],matchTime(info.clock));
     setLabel(scoreNodes[3],info.key==='ready'?'Stand by':final?'Final':info.hub?'Active':'Closed');
-    setLabel(scoreNodes[4],info.closedShot&&!final?'No point':info.key.startsWith('shift-')?matchTime(info.remaining):'');
+    setLabel(scoreNodes[4],info.closedShot&&!final?'No point':match.playable&&body&&outsideMatchZone(body.translation().x)?'Pass zone':info.key.startsWith('shift-')?matchTime(info.remaining):'');
+    const color=matchSetup.side<0?'blue':'red';
+    if(board.dataset.alliance!==color)board.dataset.alliance=color;
+    setLabel($('match-alliance'),color.toUpperCase()+' · SCORE');
     const hubState=info.hub?'active':'inactive';
     if(board.dataset.hub!==hubState)board.dataset.hub=hubState;
     countdown.hidden=info.key!=='ready';
@@ -220,7 +225,7 @@ function updateMatchHud(){
     results.hidden=!showFinal;
 }
 function resetRound(){
-    match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id):null;
+    match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,matchSetup.side):null;
     matchTools.setAttribute('aria-expanded','false');document.body.removeAttribute('data-match-tools');
     $('reset').textContent=match?'Restart match':mode==='field'?'Reset field':'Reset sandbox';
     updateMatchHud();
@@ -409,7 +414,14 @@ function localPoint(worldPoint){
     const p=body.translation();
     return vec(worldPoint.x-p.x,worldPoint.y-p.y,worldPoint.z-p.z).applyQuaternion(quat(body).invert());
 }
-function setMode(next,map='winter'){
+function setMode(next,map='winter',options={}){
+    if(next==='match'){
+        matchSetup={side:options.side===1?1:-1,camera:[0,1,2].includes(options.camera)?options.camera:0,
+            spawn:['near','center','far'].includes(options.spawn)?options.spawn:'near'};
+        driveView=matchSetup.camera;
+        if(freeCamera.active&&body){freeCamera.toggle(body.translation());updateCameraHelp();}
+        $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];
+    }
     if(arena){
         if(fieldArt){scene.remove(fieldArt);fieldArt=null;}
         scene.remove(arena.group);
@@ -434,9 +446,12 @@ function setup(row){
     const [lo,hi]=row.bounds;
     // Use the chassis footprint. Deployed intake overhang is represented by the intake gate.
     const halfX=clamp((hi[0]-lo[0])*.44,.28,.48),halfZ=clamp((hi[1]-lo[1])*.46,.28,.46);
-    body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(-5.38,.02,1.40)
+    const startSide=matchEnabled?matchSetup.side:-1;
+    const startLane=matchEnabled?(matchSetup.spawn==='center'?0:matchSetup.spawn==='far'?-1.4:1.4):1.4;
+    body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(startSide*5.38,.02,-startSide*startLane)
         .setCcdEnabled(true).setLinearDamping(.12).setAngularDamping(1.5)
         .enabledRotations(mode==='field',true,mode==='field'));
+    if(matchEnabled&&startSide>0)body.setRotation({x:0,y:1,z:0,w:0},true);
     world.createCollider(R.ColliderDesc.cuboid(halfX,.05,halfZ).setTranslation(0,.105,0)
         .setCollisionGroups(CHASSIS).setMass(48).setFriction(.13).setRestitution(.03),body);
     for(const x of [-1,1])for(const z of [-1,1]){
@@ -452,6 +467,7 @@ function setup(row){
     const laneOrder=channels.length===3&&channels.every(channel=>!channel.pivot)?[0,2,1]:
         channels.map((_,i)=>i);
     activeModel={row,halfX,halfZ,shooter,channels,laneOrder,shotCooldown:0};
+    if(matchEnabled)activeModel.hubSide=matchSetup.side;
     const height=clamp(hi[2],.37,.89);
     activeModel.clearance=height;
     if(mode==='field'){
@@ -1113,7 +1129,7 @@ function intakeFuel(routes){
     }
 }
 function aimedHub(position){
-    if(match)return hubTarget(position,-1);
+    if(match)return hubTarget(position,matchSetup.side);
     // Keep the lock near midfield until the robot crosses to the other side.
     if(Math.abs(position.x)>.40)activeModel.hubSide=Math.sign(position.x);
     return hubTarget(position,activeModel.hubSide??-1);
@@ -1487,8 +1503,8 @@ function hubLaunchVelocity(muzzle,target,flight){
 }
 function tick(cmd){
     if(match&&!match.playable)return;
-    // In solo practice, shooting from outside the blue zone acts as a pass.
-    if(match&&cmd.shoot&&body.translation().x>-HUB_X)cmd={...cmd,shoot:false,pass:true};
+    // In solo practice, shooting from outside your alliance zone acts as a pass.
+    if(match&&cmd.shoot&&outsideMatchZone(body.translation().x))cmd={...cmd,shoot:false,pass:true};
     drive(cmd,STEP);
     feed(STEP,cmd);
     if(mode==='field'){
@@ -1789,7 +1805,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     if(robot&&body){
         const {position:p,quaternion:rotation}=robot.wrapper;
         sampledPose(playing&&!lite?clamp(accum/STEP,0,1):1,p,rotation);
-        robot.setAlliance?.(mode==='field'?(match?-1:activeModel.hubSide??-1):0);
+        robot.setAlliance?.(mode==='field'?(match?matchSetup.side:activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(focusGoal.set(p.x,.30,p.z),1-Math.exp(-7.0*dt));
         if(freeCamera.active){

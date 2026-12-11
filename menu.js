@@ -1,8 +1,8 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=1';
+import {garageView} from './garage-view.js?v=2';
 import {capacityRows} from './capacity.js?v=2';
-import {chooseMap} from './environments.js?v=12';
+import {chooseMap,maps} from './environments.js?v=12';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -23,7 +23,7 @@ function save(){
 }
 const keyName=key=>key==='ShiftLeft'?'Left Shift':key.replace(/^Key/,'');
 const padNames=['A','B','X','Y','LB','RB','LT','RT','View','Menu','LS','RS','↑','↓','←','→'];
-let selectedPane='play', pending=null;
+let selectedPane='home', pending=null;
 function pane(name){
     selectedPane=name;pending=null;
     for(const tab of menu.querySelectorAll('[data-pane]')){
@@ -54,7 +54,21 @@ function rebuild(){
 export function initMenu({roster,selected,choose,play,canPreview}){
     let selectedId=selected,draftId=selected,previewed=null;
     const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview);
-    const cardById=new Map();
+    const cardById=new Map(),stageMap=$('match-map'),side=$('match-side');
+    for(const map of maps)stageMap.add(new Option(map.name,map.id));
+    side.onchange=()=>preview.setAlliance(Number(side.value));
+    function scores(){
+        const list=$('personal-scores');list.replaceChildren();
+        const rows=roster.map(row=>{
+            let pts=0;try{pts=Number(localStorage.getItem('fuel-lab-solo-best-'+row.id))||0;}catch{}
+            return {row,pts};
+        }).filter(x=>x.pts>0).sort((a,b)=>b.pts-a.pts);
+        if(!rows.length){const item=document.createElement('li');item.textContent='Finish a solo match to set your first score.';list.append(item);}
+        for(const {row,pts} of rows){
+            const item=document.createElement('li'),score=document.createElement('strong');
+            score.textContent=pts+' pts';item.append(row.id+' · '+row.name,score);list.append(item);
+        }
+    }
     function sprite(node,i){
         node.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';
     }
@@ -127,10 +141,14 @@ export function initMenu({roster,selected,choose,play,canPreview}){
         event.preventDefault();shift(event.key==='ArrowRight'?1:-1,true);
     });
     $('robot-confirm').onclick=confirm;
-    $('robot-start').onclick=()=>chooseMap(menu,id=>{confirm();play('match',id);menu.close();});
+    $('robot-start').onclick=()=>{
+        confirm();
+        play('match',stageMap.value,{side:Number(side.value),camera:Number($('match-camera').value),spawn:$('match-spawn').value});
+        menu.close();
+    };
     menu.addEventListener('panechange',event=>{
         if(event.detail==='robots')browse(draftId);
-        else {previewed=null;preview.hide();}
+        else {previewed=null;preview.hide();if(event.detail==='scores')scores();}
     });
     menu.addEventListener('close',()=>{previewed=null;preview.hide();draftId=selectedId;});
     $('open-menu').onclick=()=>{menu.showModal();pane(selectedPane);};
@@ -149,7 +167,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
         if(e.code!=='Escape'&&e.code!=='Tab')settings.bindings[id]={...settings.bindings[id],key:e.code};
         rebuild();save();
     });
-    browse(selectedId);save();pane('play');
+    browse(selectedId);save();pane('home');
     if(!location.search.includes('verify'))menu.showModal();
 }
 let audio;
