@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=25">
+<link rel="stylesheet" href="./style.css?v=26">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -15,7 +15,11 @@
  <div class="match-hub"><span id="match-alliance">Blue hub</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div>
  <span id="match-progress" aria-hidden="true"></span>
 </section>
-<div id="match-countdown" aria-live="polite" hidden></div>
+<section id="score-detail" aria-label="Score breakdown" hidden>
+  <div><strong>Score breakdown</strong><button id="score-close" type="button" aria-label="Close score breakdown">×</button></div>
+  <dl><dt>Fuel in auto</dt><dd id="score-auto">0</dd><dt>Fuel in teleop</dt><dd id="score-teleop">0</dd><dt>Total fuel scored</dt><dd id="score-total">0</dd></dl>
+ </section>
+ <div id="match-countdown" aria-live="polite" hidden></div>
 <section id="match-results" aria-labelledby="match-result-title" hidden>
  <small>REBUILT · SOLO MATCH</small><h2 id="match-result-title">Match complete</h2>
  <div><b id="match-final-score">0</b><span>POINTS</span></div>
@@ -28,6 +32,7 @@
  <button id="camera">Chase camera</button>
  <button id="free-camera" aria-pressed="false" aria-describedby="free-camera-help">Free camera</button>
  <button id="pause">Pause</button>
+ <button id="score-toggle" aria-controls="score-detail" aria-expanded="false" hidden>Score detail</button>
  <button id="perf-toggle" aria-pressed="false" aria-controls="perf-panel">Performance</button>
  <p id="free-camera-help" hidden></p>
 </aside>
@@ -77,7 +82,8 @@
   <div class="showcase-main">
    <div id="robot-stage" data-ready="false">
     <div id="robot-poster" aria-hidden="true"></div><div data-garage-orbit></div>
-    <div class="stage-label"><span>ON THE FIELD</span><button type="button" data-garage-deploy aria-pressed="false">Deploy intake</button></div>
+    <div class="stage-label"><span>ON THE FIELD</span><div class="stage-tools"><button type="button" data-garage-photo title="Save a high-resolution picture of this robot">4K photo</button><button type="button" data-garage-deploy aria-pressed="false">Deploy intake</button></div></div>
+    <p id="garage-photo-status" role="status"></p>
    </div>
    <div class="showcase-details">
     <h3 class="match-setup-title">Match Settings</h3>
@@ -86,6 +92,29 @@
      <label>Camera <select id="match-camera"><option value="0">Chase camera</option><option value="1">Close chase</option><option value="2">Overview</option></select></label>
      <label>Spawn <select id="match-spawn"><option value="near">Near lane</option><option value="center">Center lane</option><option value="far">Far lane</option></select></label>
     </div>
+    <section class="start-spot" aria-labelledby="start-spot-title">
+     <div class="start-spot-bar"><h4 id="start-spot-title">Starting spot</h4><button id="spawn-reset" type="button" disabled>Reset spot</button></div>
+     <svg id="starting-map" viewBox="0 0 1654 807" tabindex="0" role="group" aria-describedby="start-spot-help">
+      <rect width="1654" height="807" fill="#0d1721"/>
+      <rect x="0" y="0" width="462" height="807" fill="#132b43"/>
+      <rect x="1192" y="0" width="462" height="807" fill="#392233"/>
+      <path d="M827 0V807 M462 0V807 M1192 0V807" stroke="#61768e" stroke-width="4" fill="none"/>
+      <g stroke="#478dce" stroke-width="5" fill="#1f3652">
+       <path d="M402 108H522V199H402z M402 608H522V699H402z M402 345H522V462H402z M405 250H514V345H405z M405 462H514V557H405z"/>
+      </g>
+      <g stroke="#cb6579" stroke-width="5" fill="#4c2a3c">
+       <path d="M1132 108H1252V199H1132z M1132 608H1252V699H1132z M1132 345H1252V462H1132z M1140 250H1249V345H1140z M1140 462H1249V557H1140z"/>
+      </g>
+      <rect id="starting-zone" x="195" y="81.5" width="136" height="644" stroke-width="5" stroke-dasharray="17 11"/>
+      <g id="starting-marker"><rect x="-40" y="-30" width="80" height="60" rx="8" stroke="white" stroke-width="8"/><path d="M13 0H55 M40 -14L55 0 40 14" stroke="white" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="none"/></g>
+     </svg>
+     <div class="start-spot-bar"><span id="spawn-readout"></span><div><button id="spawn-left" type="button" aria-label="Rotate starting robot left">↶</button> <button id="spawn-right" type="button" aria-label="Rotate starting robot right">↷</button></div></div>
+     <p id="start-spot-help">Drag inside the highlighted band. Arrow keys move; J and L rotate.</p>
+    </section>
+    <details class="solo-rules"><summary>Solo match rules</summary>
+     <p>Drive for 2:40. Auto practice is manual here. During shifts, your hub opens and closes; the HUD shows when you can score.</p>
+     <p>Shoot from your alliance zone. Outside it, Shoot becomes Pass. Endgame opens both hubs. This mode counts fuel only, not climbs.</p>
+    </details>
     <div id="robot-spec"></div>
     <div class="showcase-actions"><button id="robot-confirm" type="button">Select robot</button><button id="robot-start" type="button">Start solo match</button></div>
     <p id="robot-locked" aria-live="polite"></p>
@@ -107,6 +136,12 @@
     </select>
     <small id="graphics-detail">Balanced adjusts the resolution to keep play smooth.</small>
    </div>
+   <fieldset id="display-options"><legend>Display</legend>
+    <label for="camera-follow">Chase camera follow</label>
+    <select id="camera-follow"><option value="smooth">Smooth</option><option value="tight">Tight</option><option value="locked">Locked</option></select>
+    <label><input type="checkbox" id="fade-obstacles" checked> Fade objects blocking the robot</label>
+    <label><input type="checkbox" id="garage-background" checked> Show garage grandstands</label>
+   </fieldset>
    <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
    <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 20 MB</small><p id="offline-status" role="status"></p></div>
   </div>
@@ -129,5 +164,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=78"></script>
+<script type="module" src="./game.js?v=79"></script>
 </html>

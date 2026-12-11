@@ -1,9 +1,10 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=8';
+import {initStartSpot} from './start-spot.js?v=1';
+import {garageView} from './garage-view.js?v=9';
 import {initRecordsUI} from './records-ui.js?v=1';
 import {capacityRows} from './capacity.js?v=2';
-import {maps,STANDARD_MAP} from './environments.js?v=16';
+import {maps,STANDARD_MAP} from './environments.js?v=17';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -15,7 +16,7 @@ const rows=[
 const defaults=Object.fromEntries(rows.map(([id,,key,pad])=>[id,{key,pad}]));
 let saved={};
 try{saved=JSON.parse(localStorage.getItem('rebuilt-settings-v2')||'{}')||{};}catch{}
-export const settings={bindings:{...defaults,...saved.bindings},deadzone:saved.deadzone??.12,volume:saved.volume??.45};
+export const settings={bindings:{...defaults,...saved.bindings},deadzone:saved.deadzone??.12,volume:saved.volume??.45,follow:['smooth','tight','locked'].includes(saved.follow)?saved.follow:'smooth',fade:saved.fade!==false,grandstands:saved.grandstands!==false};
 const $=name=>document.getElementById(name);
 const menu=$('main-menu');
 export const menuOpen=()=>menu.open;
@@ -54,10 +55,12 @@ function rebuild(){
 }
 export function initMenu({roster,selected,choose,play,canPreview}){
     let selectedId=selected,draftId=selected,previewed=null;
-    const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview),records=initRecordsUI({roster,maps,go:pane});
+    const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview,()=>settings.grandstands),records=initRecordsUI({roster,maps,go:pane});
     const teamBadges=new Set(["581","1114","1425","1678","1690","1706","4915","5000","6328","6800","7769","9072"]);
     const cardById=new Map(),side=$('match-side');
     side.onchange=()=>preview.setAlliance(Number(side.value));
+    const spawn=initStartSpot({map:$('starting-map'),side,lane:$('match-spawn'),marker:$('starting-marker'),
+        zone:$('starting-zone'),readout:$('spawn-readout'),reset:$('spawn-reset'),left:$('spawn-left'),right:$('spawn-right')});
     function sprite(node,i){
         node.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';
     }
@@ -135,7 +138,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     $('robot-confirm').onclick=confirm;
     $('robot-start').onclick=()=>{
         confirm();
-        play('match',STANDARD_MAP,{side:Number(side.value),camera:Number($('match-camera').value),spawn:$('match-spawn').value});
+        play('match',STANDARD_MAP,{side:Number(side.value),camera:Number($('match-camera').value),spawn:$('match-spawn').value,spot:spawn.position()});
         menu.close();
     };
     menu.addEventListener('panechange',event=>{
@@ -148,6 +151,9 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
     menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else{play(button.dataset.play);menu.close();}});
+    for(const [id,key,property] of [['camera-follow','follow','value'],['fade-obstacles','fade','checked'],['garage-background','grandstands','checked']]){
+        const el=$(id);el[property]=settings[key];el.onchange=()=>{settings[key]=el[property];save();};
+    }
     $('volume').value=settings.volume;$('deadzone').value=settings.deadzone;
     $('volume').oninput=e=>{settings.volume=Number(e.target.value);save();};
     $('deadzone').oninput=e=>{settings.deadzone=Number(e.target.value);save();};

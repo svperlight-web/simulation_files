@@ -1,10 +1,11 @@
 import * as T from 'three';
 import {loadRobot,disposeRobot} from './robot.js?v=41';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadFortField} from './fort-field.js?v=16';
+import {loadFortField} from './fort-field.js?v=17';
 
 const STAND_SECTIONS=[[-11.3,5.45],[-3.77,6.45],[3.77,6.45],[11.3,5.45]];
 function emptyVenue(scene){
+    const venue=new T.Group();scene.add(venue);
     const box=new T.BoxGeometry(1,1,1), rows=[],seats=[],steps=[],rails=[],walls=[],lights=[];
     function batch(color,parts,emissive){
         const mesh=new T.InstancedMesh(box,new T.MeshStandardMaterial({color,roughness:.72,emissive}),parts.length);
@@ -12,7 +13,7 @@ function emptyVenue(scene){
         parts.forEach(([x,y,z,w,h,d],i)=>{
             dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
         });
-        mesh.computeBoundingSphere();scene.add(mesh);
+        mesh.computeBoundingSphere();venue.add(mesh);
     }
     for(const side of [-1,1]){
         for(let n=0;n<9;n++){
@@ -44,9 +45,10 @@ function emptyVenue(scene){
     batch('#879cb0',rails);batch('#243449',walls);batch('#8dbfff',lights,'#577dc7');
     const concourse=new T.Mesh(new T.PlaneGeometry(34,27),new T.MeshStandardMaterial({color:'#273141',roughness:.93}));
     concourse.rotation.x=-Math.PI/2;concourse.position.y=-.013;scene.add(concourse);
+    return venue;
 }
 
-export function garageView(stage,use3D){
+export function garageView(stage,use3D,showGrandstands=()=>true){
     let render=null,field=null,fieldRequest=null,model=null,outgoing=null,timer=null,serial=0,held=null;
     let reflections=null;
     let deploy=0,goal=0,motion=0,slide=0,sizeW=0,sizeH=0,angle=-1.10,elevation=.26,alliance=-1,openNow=false;
@@ -62,31 +64,76 @@ export function garageView(stage,use3D){
     // reveals black metal without retinting the CAD materials or the field.
     const spot=new T.SpotLight('#fff2dc',13,7.4,.47,.88,2);
     const spotAim=new T.Vector3(),spotOffset=new T.Vector3(-1.0,2.75,-1.35);
-    scene.add(hemi,sun,rim,spot,spot.target);
+    const shadowKey=new T.DirectionalLight('#fff5e8',.82);
+    shadowKey.castShadow=true;
+    shadowKey.shadow.mapSize.set(1024,1024);
+    Object.assign(shadowKey.shadow.camera,{left:-2.7,right:2.7,top:2.4,bottom:-2.4,near:.5,far:11});
+    shadowKey.shadow.bias=-.0003;shadowKey.shadow.normalBias=.018;
+    shadowKey.shadow.intensity=.76;shadowKey.shadow.radius=2;
+    sun.intensity=1.45;
+    scene.add(hemi,sun,rim,spot,spot.target,shadowKey,shadowKey.target);
     const shadeGeometry=new T.PlaneGeometry(1.65,1.55);
     const shadeMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,
         vertexShader:'varying vec2 spot; void main(){spot=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader:'varying vec2 spot; void main(){float a=.73*(1.-smoothstep(.23,1.,length(spot)));gl_FragColor=vec4(.009,.014,.028,a);}'
+        fragmentShader:'varying vec2 spot; void main(){float a=.23*(1.-smoothstep(.12,1.,length(spot)));gl_FragColor=vec4(.009,.014,.028,a);}'
     });
-    emptyVenue(scene);
+    const venue=emptyVenue(scene);
     const orbit=stage.querySelector('[data-garage-orbit]'),open=stage.querySelector('[data-garage-deploy]');
+    const photo=stage.querySelector('[data-garage-photo]'),photoStatus=stage.querySelector('#garage-photo-status');
+    let savingPhoto=false;
+    photo.onclick=()=>{
+        if(!model||!field||!openNow||savingPhoto)return;
+        const team=model.row.id;
+        savingPhoto=true;photo.disabled=true;photoStatus.textContent='Rendering photo…';
+        requestAnimationFrame(()=>setTimeout(()=>{
+            if(!model||model.row.id!==team||!openNow){
+                savingPhoto=false;photo.disabled=false;photoStatus.textContent='';return;
+            }
+            const restore=render.getPixelRatio(),canvas=render.domElement;
+            const gl=render.getContext(),dims=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+            const limit=Math.min(render.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+            const scale=Math.min(1,dims[0]/3840,dims[1]/2160,limit/3840);
+            const finish=message=>{savingPhoto=false;photo.disabled=false;photoStatus.textContent=openNow?message:'';};
+            try{
+                // Supersample a single frame; normal menu/play resolution is untouched.
+                render.setPixelRatio(1);render.setSize(Math.floor(3840*scale),Math.floor(2160*scale),false);
+                camera.aspect=16/9;camera.updateProjectionMatrix();
+                field.userData.setDetail(true);
+                render.render(scene,camera);
+                const width=canvas.width,height=canvas.height;
+                canvas.toBlob(blob=>{
+                    if(!blob){finish('Could not save photo.');return;}
+                    const url=URL.createObjectURL(blob),a=document.createElement('a');
+                    a.href=url;a.download='Fuel-Lab-'+team+'.png';a.click();
+                    setTimeout(()=>URL.revokeObjectURL(url),10000);
+                    finish('Photo ready · '+width+' × '+height);
+                },'image/png');
+            }catch(error){finish('Could not save photo.');console.warn(error);}
+            finally{field.userData.setDetail(false);render.setPixelRatio(restore);render.setSize(sizeW,sizeH,false);frame();}
+        },0));
+    };
     function setPlatform(){
         platform.position.set(alliance*5.62,0,-alliance*.66);
         platform.rotation.y=alliance>0?Math.PI:0;
         platform.updateMatrixWorld(true);
     }
     setPlatform();
+    const keyAim=new T.Vector3(),keyOffset=new T.Vector3(-3.0,5.6,-2.5);
     function frame(){
         if(!openNow||!render||!model||!stage.clientWidth)return;
         const w=stage.clientWidth,h=stage.clientHeight;
         if(w!==sizeW||h!==sizeH){sizeW=w;sizeH=h;render.setSize(w,h,false);}
-        camera.aspect=w/h;camera.updateProjectionMatrix();
+        camera.aspect=w/h;camera.updateProjectionMatrix();venue.visible=showGrandstands();
         const distance=Math.max(2.78,2.23/camera.aspect);
         cameraLocal.set(distance*Math.cos(angle)*Math.cos(elevation),.33+distance*Math.sin(elevation),distance*Math.sin(angle)*Math.cos(elevation));
         camera.position.copy(platform.localToWorld(cameraLocal));
         touchTarget.set(0,.32,0);platform.localToWorld(touchTarget);
         camera.lookAt(touchTarget);
         field?.userData.fadeOccluders?.(camera.position,touchTarget,1);
+        field?.userData.updateDetail?.(camera.position,'showroom',1);
+        keyAim.set(0,.08,0);platform.localToWorld(keyAim);
+        shadowKey.target.position.copy(keyAim);
+        shadowKey.position.copy(keyAim).add(keyOffset);
         spotAim.copy(model.wrapper.position);spotAim.y=.22;
         platform.localToWorld(spotAim);spot.target.position.copy(spotAim);
         spot.position.copy(spotAim).addScaledVector(spotOffset,-alliance);
@@ -155,7 +202,10 @@ export function garageView(stage,use3D){
     function ensureRenderer(){
         if(render)return;
         render=new T.WebGLRenderer({antialias:true,powerPreference:'low-power'});
-        render.setPixelRatio(Math.min(devicePixelRatio||1,1.45));
+        const coarse=matchMedia('(pointer: coarse)').matches;
+        render.setPixelRatio(Math.min(devicePixelRatio||1,coarse?1.4:1.85));
+        render.shadowMap.enabled=true;render.shadowMap.type=T.PCFShadowMap;
+        if(coarse)shadowKey.shadow.mapSize.set(768,768);
         render.toneMapping=T.ACESFilmicToneMapping;render.toneMappingExposure=1.08;
         render.domElement.setAttribute('aria-label','3D robot preview on the REBUILT field');
         orbit.append(render.domElement);
@@ -215,7 +265,7 @@ export function garageView(stage,use3D){
         openNow=false;clearTimeout(timer);cancelAnimationFrame(motion);cancelAnimationFrame(slide);serial++;
         discard(model);discard(outgoing);model=outgoing=null;held=null;
         stage.dataset.ready='false';stage.dataset.loading='false';stage.dataset.moving='false';
-        delete stage.dataset.visibleTeam;
+        delete stage.dataset.visibleTeam;photoStatus.textContent='';
     }
     orbit.addEventListener('pointerdown',event=>{
         if(!model)return;
@@ -248,7 +298,7 @@ export function garageView(stage,use3D){
     };
     if(new URLSearchParams(location.search).has('verify')){
         stage.inspectGarage=()=>({team:model?.row.id,position:model?.wrapper.position.toArray(),field:field?.name,
-            ground:platform.position.y,retiring:outgoing?.row.id,camera:camera.position.toArray()});
+            ground:platform.position.y,shadow:Boolean(shadowKey.shadow.map&&field?.getObjectByName('Neutral textured competition carpet')?.receiveShadow),retiring:outgoing?.row.id,camera:camera.position.toArray()});
     }
     return {show,hide,setAlliance(side){alliance=side;setPlatform();model?.setAlliance(side);outgoing?.setAlliance(side);frame();}};
 }

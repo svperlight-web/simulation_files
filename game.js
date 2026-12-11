@@ -1,3 +1,4 @@
+import {legalStartSpot} from './start-spot.js?v=1';
 import {recordSolo} from './driver-records.js?v=1';
 import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=3';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=2';
@@ -5,12 +6,12 @@ import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=16';
+import {loadFortField} from './fort-field.js?v=17';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=55';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=56';
 import * as T from 'three';
-import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=16';
+import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=17';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
@@ -200,17 +201,34 @@ matchTools.onclick=()=>{
     matchTools.setAttribute('aria-expanded',String(open));
     document.body.toggleAttribute('data-match-tools',open);
 };
+const scoreDetail=$('score-detail'),scoreToggle=$('score-toggle');
+function toggleScoreDetail(show=!scoreDetail.hidden?false:true){
+    scoreDetail.hidden=!show;scoreToggle.setAttribute('aria-expanded',String(show));
+    if(show)updateMatchHud();
+}
+scoreToggle.onclick=()=>toggleScoreDetail();
+$('score-close').onclick=()=>toggleScoreDetail(false);
+addEventListener('keydown',e=>{
+    if(!e.repeat&&e.code==='KeyB'&&match&&!menuOpen()&&
+        !Object.values(settings.bindings).some(binding=>binding.key===e.code)){
+        e.preventDefault();toggleScoreDetail();
+    }
+});
 const scoreNodes=['phase','clock','hub','shift-time','final-score','best'].map(key=>$('match-'+key));
 const redScore=$('match-red'),blueScore=$('match-blue');
 const setLabel=(node,value)=>{const label=String(value);if(node.textContent!==label)node.textContent=label;};
 function updateMatchHud(){
-    board.hidden=!match;
+    board.hidden=!match;scoreToggle.hidden=!match;
     if(!match){countdown.hidden=results.hidden=true;delete document.body.dataset.matchState;return;}
     const info=match.snapshot(),final=info.key==='final';
     if(final&&runRecord){runRecord.finish({...info,duration:MATCH_SECONDS},body,stored.length);runRecord=null;}
     const progress=Math.round((1-clamp(info.clock/MATCH_SECONDS,0,1))*1000);
     if(progress!==lastMatchProgress){lastMatchProgress=progress;board.style.setProperty('--match-elapsed',progress/10+'%');}
     if(document.body.dataset.matchState!==info.key)document.body.dataset.matchState=info.key;
+    if(!scoreDetail.hidden){
+        setLabel($('score-auto'),info.auto);setLabel($('score-teleop'),info.score-info.auto);
+        setLabel($('score-total'),info.score);
+    }
     setLabel(scoreNodes[0],info.label);
     setLabel(scoreNodes[1],matchTime(info.clock));
     setLabel(scoreNodes[2],info.key==='ready'?'Stand by':final?'Final':info.hub?'Active':'Closed');
@@ -234,6 +252,7 @@ function updateMatchHud(){
 function resetRound(){
     match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,matchSetup.side):null;
     runRecord=match?recordSolo({team:activeModel.row.id,arena:currentMap,side:matchSetup.side}):null;
+    toggleScoreDetail(false);
     matchTools.setAttribute('aria-expanded','false');document.body.removeAttribute('data-match-tools');
     $('reset').textContent=match?'Restart match':mode==='field'?'Reset field':'Reset sandbox';
     updateMatchHud();
@@ -437,7 +456,7 @@ function localPoint(worldPoint){
 function setMode(next,map=STANDARD_MAP,options={}){
     if(next==='match'){
         matchSetup={side:options.side===1?1:-1,camera:[0,1,2].includes(options.camera)?options.camera:0,
-            spawn:['near','center','far'].includes(options.spawn)?options.spawn:'near'};
+            spawn:['near','center','far'].includes(options.spawn)?options.spawn:'near',spot:options.spot};
         driveView=matchSetup.camera;
         if(freeCamera.active&&body){freeCamera.toggle(body.translation());updateCameraHelp();}
         $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];
@@ -470,11 +489,12 @@ function setup(row){
     // Use the chassis footprint. Deployed intake overhang is represented by the intake gate.
     const halfX=clamp((hi[0]-lo[0])*.44,.28,.48),halfZ=clamp((hi[1]-lo[1])*.46,.28,.46);
     const startSide=matchEnabled?matchSetup.side:-1;
-    const startLane=matchEnabled?(matchSetup.spawn==='center'?0:matchSetup.spawn==='far'?-1.4:1.4):1.4;
-    body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(startSide*5.38,.02,-startSide*startLane)
+    const start=legalStartSpot(matchEnabled?matchSetup.spot:null,startSide,matchEnabled?matchSetup.spawn:'near');
+    body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(start.x,.02,start.z)
         .setCcdEnabled(true).setLinearDamping(.12).setAngularDamping(1.5)
         .enabledRotations(mode==='field',true,mode==='field'));
-    if(matchEnabled&&startSide>0)body.setRotation({x:0,y:1,z:0,w:0},true);
+    const heading=start.yaw+(startSide>0?Math.PI:0);
+    if(heading)body.setRotation({x:0,y:Math.sin(heading/2),z:0,w:Math.cos(heading/2)},true);
     world.createCollider(R.ColliderDesc.cuboid(halfX,.05,halfZ).setTranslation(0,.105,0)
         .setCollisionGroups(CHASSIS).setMass(48).setFriction(.13).setRestitution(.03),body);
     for(const x of [-1,1])for(const z of [-1,1]){
@@ -1835,19 +1855,21 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         sampledPose(playing&&!lite?clamp(accum/STEP,0,1):1,p,rotation);
         robot.setAlliance?.(mode==='field'?(match?matchSetup.side:activeModel.hubSide??-1):0);
         if(!lite)robot.apply({deploy,secondaryDeploy,hopper:extend,netFabric:activeModel.bin.fabric,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
-        focus.lerp(focusGoal.set(p.x,.30,p.z),1-Math.exp(-7.0*dt));
+        const tracking=settings.follow==='locked'?Infinity:settings.follow==='tight'?15:7;
+        const followWeight=rate=>tracking===Infinity?1:1-Math.exp(-rate*tracking*dt);
+        focus.lerp(focusGoal.set(p.x,.30,p.z),followWeight(1));
         if(freeCamera.active){
             if(menuOpen())freeCamera.clear();
             freeCamera.update(dt,camAt,p);
         }else{
             cameraGoal.copy(focus).add(viewOffset(rotation,camOffset));
-            camera.position.lerp(cameraGoal,1-Math.exp(-5.6*dt));
+            camera.position.lerp(cameraGoal,followWeight(.8));
             lookGoal.copy(focus);
             if(!lite&&driveView<2){
                 ahead.set(1,0,0).applyQuaternion(rotation);ahead.y=0;
                 lookGoal.addScaledVector(ahead,driveView===0?1.05:.65);
             }
-            camAt.lerp(lookGoal,1-Math.exp(-11*dt));
+            camAt.lerp(lookGoal,followWeight(1.57));
             camera.lookAt(camAt);
         }
         const groundCenter=freeCamera.active&&!lite&&mode==='sandbox'?camera.position:p;
@@ -1871,7 +1893,8 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
             contactShadow.scale.set(activeModel.halfX*3.5,activeModel.halfZ*3.15,1);
             contactMaterial.uniforms.strength.value=(renderer?.shadowMap.enabled?.18:.29)*(1-clamp(p.y/.28,0,1));
         }
-        fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
+        fieldArt?.userData.updateDetail?.(camera.position,quality,governor.factor);
+        fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt,settings.fade);
     }
     let fuelMoved=false;
     for(let i=0;!lite&&i<balls.length;i++){

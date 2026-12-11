@@ -8,13 +8,14 @@ export const maps=[
  {id:'beach',name:'Coconut Coast'}
 ];
 export function carpetTexture(renderer){
- const c=document.createElement('canvas');c.width=c.height=256;
- const ctx=c.getContext('2d'),im=ctx.createImageData(256,256);
+ const c=document.createElement('canvas');c.width=c.height=512;
+ const ctx=c.getContext('2d'),im=ctx.createImageData(512,512);
  let s=731;
  for(let i=0;i<im.data.length;i+=4){
   s=(Math.imul(s,1664525)+1013904223)>>>0;
-  const x=(i/4)%256,y=Math.floor(i/1024);
-  const n=96+(s>>>27)-16+((x%3===0&&y%2===0)?8:0);
+  const x=(i/4)%512,y=Math.floor(i/2048);
+  const fiber=((y&1)===0?(x&7)<5:(x&7)>2)?4:-4;
+  const n=98+((s>>>28)-8)*.65+fiber;
   im.data.set([n,n+3,n+7,255],i);
  }
  ctx.putImageData(im,0,0);

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {carpetTexture} from './environments.js?v=16';
+import {carpetTexture} from './environments.js?v=17';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
@@ -56,7 +56,7 @@ export async function loadFortField(renderer){
     const panelA=new T.Vector3(),panelB=new T.Vector3(),panelC=new T.Vector3();
     let removedFaces=0;
     const lods=[];
-    function surfaceIndex(g,indices,xyz){
+    function surfaceIndex(g,indices,xyz,nearDetail=false){
         g.setIndex(indices);
         // Submeshes share the original attribute buffer but should cull by
         // their own indexed extents, not the entire material's field extents.
@@ -74,7 +74,13 @@ export async function loadFortField(renderer){
         if(small.length>=indices.length*.96||!small.length)return;
         const Index=full.array.constructor;
         const compact=new T.BufferAttribute(new Index(small),1);
-        lods.push({g,full,compact});
+        let fine=null;
+        if(nearDetail&&indices.length>=1500){
+            const [medium]=simplifier.simplify(data,xyz,3,Math.floor(indices.length*.43/3)*3,.003,
+                ['LockBorder','ErrorAbsolute','Sparse','Permissive']);
+            if(medium.length>small.length)fine=new T.BufferAttribute(new Index(medium),1);
+        }
+        lods.push({g,full,compact,fine,center:bounds.getCenter(new T.Vector3())});
         g.setIndex(compact);
     }
     for(const mesh of meshes){
@@ -150,7 +156,7 @@ export async function loadFortField(renderer){
         if(hubFaces.length){
             const hubGeometry=new T.BufferGeometry();
             for(const [name,attribute] of Object.entries(geometry.attributes))hubGeometry.setAttribute(name,attribute);
-            surfaceIndex(hubGeometry,hubFaces,xyz);
+            surfaceIndex(hubGeometry,hubFaces,xyz,true);
             const finish=mat.clone();
             finish.flatShading=true;
             finish.polygonOffset=true;
@@ -164,7 +170,7 @@ export async function loadFortField(renderer){
             if(!lists[i].length)continue;
             const pieceGeometry=new T.BufferGeometry();
             for(const [name,attribute] of Object.entries(geometry.attributes))pieceGeometry.setAttribute(name,attribute);
-            surfaceIndex(pieceGeometry,lists[i],xyz);
+            surfaceIndex(pieceGeometry,lists[i],xyz,true);
             const piece=new T.Mesh(pieceGeometry,mat.clone());
             piece.receiveShadow=true;
             mesh.add(piece);
@@ -175,18 +181,36 @@ export async function loadFortField(renderer){
     }
     scene.userData.removedFaces=removedFaces;
     scene.userData.fieldDetail=lods.reduce((out,{full,compact})=>[out[0]+full.count/3,out[1]+compact.count/3],[0,0]);
+    const worldCenter=new T.Vector3(),invModel=new T.Matrix4();
+    let lastDetail='',lastCamera=new T.Vector3(Infinity,0,0);
     scene.userData.setDetail=full=>{
-        for(const entry of lods)entry.g.setIndex(full?entry.full:entry.compact);
+        for(const entry of lods){
+            const index=full?entry.full:entry.compact;
+            if(entry.g.index!==index)entry.g.setIndex(index);
+        }
+        lastDetail='';
+    };
+    scene.userData.updateDetail=(eye,quality,factor)=>{
+        const kind=quality==='showroom'?'showroom':quality==='balanced'&&factor>.78?'near':'';
+        if(quality==='4k')return;
+        if(kind===lastDetail&&(!kind||lastCamera.distanceToSquared(eye)<.26*.26))return;
+        lastDetail=kind;lastCamera.copy(eye);
+        invModel.copy(meshes[0].matrixWorld);
+        const radius2=kind==='showroom'?36:16;
+        for(const {g,compact,fine,center} of lods){
+            const index=kind&&fine&&worldCenter.copy(center).applyMatrix4(invModel).distanceToSquared(eye)<radius2?fine:compact;
+            if(g.index!==index)g.setIndex(index);
+        }
     };
 
     const map=carpetTexture(renderer);
-    map.repeat.set(16,8);
+    map.repeat.set(19,9.3);
     // A shallow repeating weave gives the gray carpet direction in a
     // grazing light without turning it into a noisy surface.
     const n=64, normalData=new Uint8Array(n*n*4);
     for(let y=0;y<n;y++)for(let x=0;x<n;x++){
         const i=(y*n+x)*4;
-        normalData.set([128+Math.round(10*Math.sin(x*Math.PI/4)),128+Math.round(12*Math.sin(y*Math.PI/4)),253,255],i);
+        normalData.set([128+Math.round(15*Math.sin(x*Math.PI/4)*Math.cos(y*Math.PI/16)),128+Math.round(13*Math.sin(y*Math.PI/4)*Math.cos(x*Math.PI/16)),253,255],i);
     }
     const normalMap=new T.DataTexture(normalData,n,n);
     normalMap.wrapS=normalMap.wrapT=T.RepeatWrapping;
@@ -194,7 +218,7 @@ export async function loadFortField(renderer){
     normalMap.minFilter=T.LinearMipmapLinearFilter;normalMap.magFilter=T.LinearFilter;
     normalMap.generateMipmaps=true;normalMap.anisotropy=map.anisotropy;normalMap.needsUpdate=true;
     const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({
-        map,normalMap,color:'#dce2e9',normalScale:new T.Vector2(.27,.27),roughness:.93
+        map,normalMap,color:'#d0d9e2',normalScale:new T.Vector2(.33,.33),roughness:.93
     }));
     floor.name='Neutral textured competition carpet';
     floor.rotation.x=-Math.PI/2;
@@ -206,19 +230,31 @@ export async function loadFortField(renderer){
 
     // Low-frequency contact shading anchors the field furniture at lower
     // graphics presets too. It's one thin decal, not extra scenery/colliders.
-    const shadeMap=document.createElement('canvas');shadeMap.width=512;shadeMap.height=256;
+    const shadeMap=document.createElement('canvas');shadeMap.width=1024;shadeMap.height=512;
     const ink=shadeMap.getContext('2d');
     function shadowPatch(x,z,width,depth,strength){
         ink.save();
-        ink.translate((.5+x/16.54)*512,(.5+z/8.07)*256);
-        ink.scale(width*512/16.54,depth*256/8.07);
+        ink.translate((.5+x/16.54)*shadeMap.width,(.5+z/8.07)*shadeMap.height);
+        ink.scale(width*shadeMap.width/16.54,depth*shadeMap.height/8.07);
         const edge=ink.createRadialGradient(0,0,.06,0,0,1);
         edge.addColorStop(0,'rgba(12,20,36,'+strength+')');
         edge.addColorStop(.55,'rgba(12,20,36,'+(strength*.44)+')');
         edge.addColorStop(1,'rgba(12,20,36,0)');
         ink.fillStyle=edge;ink.fillRect(-1,-1,2,2);ink.restore();
     }
+    // Baked directional silhouettes for major fixtures. Their size and light
+    // direction stay fixed and cost no additional draw calls or shadow passes.
+    function castPatch(x,z,w,d,height,alpha){
+        const corners=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
+        const px=a=>(.5+a/16.54)*shadeMap.width,pz=a=>(.5+a/8.07)*shadeMap.height;
+        ink.save();ink.filter='blur(2px)';ink.fillStyle='rgba(13,23,41,'+alpha+')';ink.beginPath();
+        corners.forEach(([dx,dz],i)=>{const step=i===0?0:1;ink[i===0?'moveTo':'lineTo'](
+            px(x+dx+height*.31*step),pz(z+dz-height*.38*step));});
+        ink.closePath();ink.fill();ink.restore();
+    }
     for(const side of [-1,1]){
+        castPatch(side*3.645,0,1.12,1.16,1.1,.17);
+        for(const ends of [-1,1])castPatch(side*3.645,ends*3.28,.21,1.55,.68,.14);
         shadowPatch(side*3.645,0,1.12,1.02,.37);
         for(const ends of [-1,1]){
             shadowPatch(side*3.645,ends*2.28,.69,1.12,.20);
@@ -234,13 +270,13 @@ export async function loadFortField(renderer){
     contactDecal.name='Baked field contact shading';scene.add(contactDecal);
 
     const ray=new T.Ray(),hit=new T.Vector3();
-    scene.userData.fadeOccluders=(eye,target,dt)=>{
+    scene.userData.fadeOccluders=(eye,target,dt,enabled=true)=>{
         ray.origin.copy(eye);
         ray.direction.copy(target).sub(eye).normalize();
         const length=eye.distanceTo(target);
         let faded=0;
         for(const blocker of blockers){
-            const blocked=ray.intersectBox(blocker.bounds,hit)&&eye.distanceTo(hit)<length-.08;
+            const blocked=enabled&&ray.intersectBox(blocker.bounds,hit)&&eye.distanceTo(hit)<length-.08;
             if(blocked)faded++;
             const goal=blocked?.18:1;
             blocker.alpha+=(goal-blocker.alpha)*Math.min(1,dt*13);
