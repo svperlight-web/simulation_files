@@ -30,6 +30,8 @@ export function createSoloMatch(team,random=Math.random,side=-1){
     }
     return {
         get playable(){return time>=0&&time<MATCH_SECONDS;},
+        get seconds(){return time;},
+        get points(){return score;},
         advance(dt){
             if(!Number.isFinite(dt)||dt<=0||time>=MATCH_SECONDS)return;
             time=Math.min(MATCH_SECONDS,time+dt);

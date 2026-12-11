@@ -4,20 +4,20 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=23">
+<link rel="stylesheet" href="./style.css?v=24">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
 <section id="match-hud" aria-label="Solo match scoreboard" hidden>
  <div class="match-points"><span id="match-alliance">BLUE · SCORE</span><b id="match-score">0</b></div>
  <div class="match-timing"><span id="match-phase">Get ready</span><b id="match-clock">2:40</b></div>
- <div class="match-hub"><span>YOUR HUB</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div>
+ <div class="match-hub"><span>YOUR HUB</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div><span id="match-progress" aria-hidden="true"></span>
 </section>
 <div id="match-countdown" aria-live="polite" hidden></div>
 <section id="match-results" aria-labelledby="match-result-title" hidden>
  <small>REBUILT · SOLO MATCH</small><h2 id="match-result-title">Match complete</h2>
  <div><b id="match-final-score">0</b><span>POINTS</span></div>
- <p id="match-best"></p><div class="match-actions"><button id="match-replay">Play again</button><button id="match-menu">Back to menu</button></div>
+ <p id="match-best"></p><div class="match-actions"><button id="match-replay">Play again</button><button id="match-review">View replay</button><button id="match-menu">Back to menu</button></div>
 </section>
 <aside>
  <button id="open-menu">Menu</button><span id="active-robot"></span>
@@ -39,9 +39,26 @@
 <div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button><button aria-label="Open hopper" data-touch="hopper">Open</button></div></div>
 <dialog id="main-menu" aria-labelledby="menu-title">
  <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
- <nav aria-label="Menu"><button data-pane="home"><span aria-hidden="true">← </span>Back</button><button data-pane="robots" aria-label="Robot garage">Play</button><button data-pane="play">Games</button><button data-pane="scores">Scores</button><button data-pane="settings">Settings</button><button data-pane="credits">Credits</button></nav>
+ <nav aria-label="Menu"><button data-pane="home"><span aria-hidden="true">← </span>Back</button><button data-pane="robots" aria-label="Robot garage">Play</button><button data-pane="play">Games</button><button data-pane="scores">Leaderboard</button><button data-pane="replays">Replays</button><button data-pane="profile">Driver profile</button><button data-pane="settings">Settings</button><button data-pane="credits">Credits</button></nav>
  <section data-panel="home" class="home-caption"><strong>REBUILT</strong><span>2026 FIELD · 12 ROBOTS</span></section>
- <section data-panel="scores" hidden><div class="hub-panel"><small>SOLO MATCH</small><h2>Personal bests</h2><p>Scores saved on this device, by robot.</p><ol id="personal-scores"></ol></div></section>
+ <section data-panel="scores" class="records-panel" hidden>
+  <div class="records-title"><small>FUEL LAB · SOLO</small><h2>Leaderboard</h2><p id="score-board-note"></p></div>
+  <label class="record-filter">Robot <select id="records-filter" aria-label="Leaderboard robot"></select></label>
+  <div id="score-podium"></div><ol id="personal-scores"></ol>
+ </section>
+ <section data-panel="profile" class="records-panel" hidden>
+  <div class="records-title"><small>FUEL LAB · ON THIS DEVICE</small><h2>Driver profile</h2></div>
+  <div class="driver-card"><strong id="driver-initial" aria-hidden="true">D</strong><label>Driver name <input id="driver-name" maxlength="24" autocomplete="off" type="text"></label></div>
+  <div id="driver-stats"></div>
+ </section>
+ <section data-panel="replays" class="records-panel" hidden>
+  <div class="records-title"><small>FUEL LAB · MATCH REVIEW</small><h2>Replays</h2><p id="replays-note"></p></div>
+  <div id="replay-list"></div>
+  <div id="replay-viewer" hidden><div><small>TOP-DOWN REPLAY</small><p id="replay-meta"></p></div>
+   <canvas id="replay-canvas" width="720" height="386" aria-label="Top-down recording of your robot's path"></canvas>
+   <div class="replay-controls"><button id="replay-play" type="button" aria-pressed="false">Play replay</button><input id="replay-seek" type="range" min="0" max="160" step=".1" value="0" aria-label="Replay timeline"><span id="replay-clock"></span></div>
+  </div>
+ </section>
  <section data-panel="credits" hidden><div class="hub-panel"><small>FUEL LAB</small><h2>Credits</h2><p>Built for robotics driver practice. REBUILT is a FIRST Robotics Competition game.</p><p><a href="https://github.com/svperlight-web/fuel-lab" target="_blank" rel="noopener">Fuel Lab source</a> · <a href="https://frc-events.firstinspires.org/2026/allteams" target="_blank" rel="noopener">Team avatars</a> · <a href="https://www.firstinspires.org/robotics/frc" target="_blank" rel="noopener">FIRST Robotics Competition</a></p></div></section>
  <section data-panel="play">
   <div class="practice-layout">
@@ -111,5 +128,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=76"></script>
+<script type="module" src="./game.js?v=77"></script>
 </html>

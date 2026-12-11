@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {carpetTexture} from './environments.js?v=14';
+import {carpetTexture} from './environments.js?v=15';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
@@ -150,7 +150,21 @@ export async function loadFortField(renderer){
 
     const map=carpetTexture(renderer);
     map.repeat.set(16,8);
-    const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({map,roughness:.97}));
+    // A shallow repeating weave gives the gray carpet direction in a
+    // grazing light without turning it into a noisy surface.
+    const n=64, normalData=new Uint8Array(n*n*4);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+        const i=(y*n+x)*4;
+        normalData.set([128+Math.round(10*Math.sin(x*Math.PI/4)),128+Math.round(12*Math.sin(y*Math.PI/4)),253,255],i);
+    }
+    const normalMap=new T.DataTexture(normalData,n,n);
+    normalMap.wrapS=normalMap.wrapT=T.RepeatWrapping;
+    normalMap.repeat.copy(map.repeat);
+    normalMap.minFilter=T.LinearMipmapLinearFilter;normalMap.magFilter=T.LinearFilter;
+    normalMap.generateMipmaps=true;normalMap.anisotropy=map.anisotropy;normalMap.needsUpdate=true;
+    const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({
+        map,normalMap,color:'#dce2e9',normalScale:new T.Vector2(.27,.27),roughness:.93
+    }));
     floor.name='Neutral textured competition carpet';
     floor.rotation.x=-Math.PI/2;
     // The floor collider stays at zero. A 2 mm render separation leaves the
@@ -158,6 +172,35 @@ export async function loadFortField(renderer){
     floor.position.y=-.002;
     floor.receiveShadow=true;
     scene.add(floor);
+
+    // Low-frequency contact shading anchors the field furniture at lower
+    // graphics presets too. It's one thin decal, not extra scenery/colliders.
+    const shadeMap=document.createElement('canvas');shadeMap.width=512;shadeMap.height=256;
+    const ink=shadeMap.getContext('2d');
+    function shadowPatch(x,z,width,depth,strength){
+        ink.save();
+        ink.translate((.5+x/16.54)*512,(.5+z/8.07)*256);
+        ink.scale(width*512/16.54,depth*256/8.07);
+        const edge=ink.createRadialGradient(0,0,.06,0,0,1);
+        edge.addColorStop(0,'rgba(12,20,36,'+strength+')');
+        edge.addColorStop(.55,'rgba(12,20,36,'+(strength*.44)+')');
+        edge.addColorStop(1,'rgba(12,20,36,0)');
+        ink.fillStyle=edge;ink.fillRect(-1,-1,2,2);ink.restore();
+    }
+    for(const side of [-1,1]){
+        shadowPatch(side*3.645,0,1.12,1.02,.37);
+        for(const ends of [-1,1]){
+            shadowPatch(side*3.645,ends*2.28,.69,1.12,.20);
+            shadowPatch(side*6.42,ends*3.10,.63,.54,.13);
+        }
+        for(let z=-3.35;z<3.7;z+=.73)shadowPatch(side*8.17,z,.62,.64,.18);
+    }
+    const contactTexture=new T.CanvasTexture(shadeMap);contactTexture.colorSpace=T.SRGBColorSpace;
+    const contactDecal=new T.Mesh(floor.geometry,new T.MeshBasicMaterial({
+        map:contactTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
+    }));
+    contactDecal.rotation.copy(floor.rotation);contactDecal.position.y=-.001;
+    contactDecal.name='Baked field contact shading';scene.add(contactDecal);
 
     const ray=new T.Ray(),hit=new T.Vector3();
     scene.userData.fadeOccluders=(eye,target,dt)=>{

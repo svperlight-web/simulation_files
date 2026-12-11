@@ -356,9 +356,9 @@ export function createEnvironments(scene,sun,hemi,mobile,adaptive=true){
   if(id===STANDARD_MAP&&mode==='field'){
    scene.background.set('#1c2735');
    scene.fog.color.copy(scene.background);scene.fog.density=0;
-   sun.color.set('#fff7ee');sun.intensity=2.55;sun.userData.offset=[-4,13,5];
-   hemi.color.set('#e1ecff');hemi.groundColor.set('#6d7987');hemi.intensity=.89;
-   sun.shadow.radius=2;scene.environmentIntensity=.58;
+   sun.color.set('#fff2df');sun.intensity=2.26;sun.userData.offset=[-4,13,5];
+   hemi.color.set('#deebff');hemi.groundColor.set('#5e6d83');hemi.intensity=.80;
+   sun.shadow.radius=2;scene.environmentIntensity=.56;
    // Surround the existing field with a matte apron. Nothing is added to
    // the playable geometry, and this branch never loads a custom island.
    group=new T.Group();group.name='Standard REBUILT apron';scene.add(group);

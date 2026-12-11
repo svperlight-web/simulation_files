@@ -1,8 +1,9 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=6';
+import {garageView} from './garage-view.js?v=7';
+import {initRecordsUI} from './records-ui.js?v=1';
 import {capacityRows} from './capacity.js?v=2';
-import {chooseMap,maps,STANDARD_MAP} from './environments.js?v=14';
+import {chooseMap,maps,STANDARD_MAP} from './environments.js?v=15';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -53,24 +54,12 @@ function rebuild(){
 }
 export function initMenu({roster,selected,choose,play,canPreview}){
     let selectedId=selected,draftId=selected,previewed=null;
-    const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview);
+    const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview),records=initRecordsUI({roster,maps,go:pane});
     const teamBadges=new Set(["581","1114","1425","1678","1690","1706","4915","5000","6328","6800","7769","9072"]);
     const cardById=new Map(),stageMap=$('match-map'),side=$('match-side');
     for(const map of maps)stageMap.add(new Option(map.name,map.id));
     stageMap.value=STANDARD_MAP;
     side.onchange=()=>preview.setAlliance(Number(side.value));
-    function scores(){
-        const list=$('personal-scores');list.replaceChildren();
-        const rows=roster.map(row=>{
-            let pts=0;try{pts=Number(localStorage.getItem('fuel-lab-solo-best-'+row.id))||0;}catch{}
-            return {row,pts};
-        }).filter(x=>x.pts>0).sort((a,b)=>b.pts-a.pts);
-        if(!rows.length){const item=document.createElement('li');item.textContent='Finish a solo match to set your first score.';list.append(item);}
-        for(const {row,pts} of rows){
-            const item=document.createElement('li'),score=document.createElement('strong');
-            score.textContent=pts+' pts';item.append(row.id+' · '+row.name,score);list.append(item);
-        }
-    }
     function sprite(node,i){
         node.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';
     }
@@ -153,9 +142,10 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     };
     menu.addEventListener('panechange',event=>{
         if(event.detail==='robots')browse(draftId);
-        else {previewed=null;preview.hide();if(event.detail==='scores')scores();}
+        else {previewed=null;preview.hide();}records.pane(event.detail);
     });
-    menu.addEventListener('close',()=>{previewed=null;preview.hide();draftId=selectedId;});
+    menu.addEventListener('showlatestreplay',records.latest);
+    menu.addEventListener('close',()=>{previewed=null;preview.hide();draftId=selectedId;records.close();});
     $('open-menu').onclick=()=>{menu.showModal();pane('home');};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));

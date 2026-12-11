@@ -1,15 +1,16 @@
-import {createSoloMatch,matchTime} from './match-mode.js?v=2';
+import {recordSolo} from './driver-records.js?v=1';
+import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=3';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=1';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=14';
+import {loadFortField} from './fort-field.js?v=15';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=53';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=54';
 import * as T from 'three';
-import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=14';
+import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=15';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
@@ -127,7 +128,9 @@ Object.assign(sun.shadow.camera,{left:-10,right:10,top:8,bottom:-8,near:1,far:30
 sun.shadow.bias=-.0003;
 sun.shadow.normalBias=.018;
 const hemi=new T.HemisphereLight('#dceafa','#53657c',.86);
-scene.add(sun,hemi);
+const fieldFill=new T.DirectionalLight('#b8d4ff',.48);
+fieldFill.position.set(9,7,-11);fieldFill.visible=false;
+scene.add(sun,hemi,fieldFill);
 const adaptive=query.get('culling')!=='off';
 const environments=createEnvironments(scene,sun,hemi,mobile,adaptive);
 const perfPanel=$('perf-panel'),perfButton=$('perf-toggle');
@@ -190,7 +193,7 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
 let hubLane=0;
 let mode='sandbox',currentMap=null,arena=null,fieldArt=null,fieldLoad=null;
-let match=null,matchEnabled=false;
+let match=null,matchEnabled=false,runRecord=null,lastMatchProgress=-1;
 let matchSetup={side:-1,camera:0,spawn:"near"};
 const outsideMatchZone=x=>x*matchSetup.side<HUB_X;
 const board=$('match-hud'),countdown=$('match-countdown'),results=$('match-results'),matchTools=$('match-tools');
@@ -205,6 +208,9 @@ function updateMatchHud(){
     board.hidden=!match;
     if(!match){countdown.hidden=results.hidden=true;delete document.body.dataset.matchState;return;}
     const info=match.snapshot(),final=info.key==='final';
+    if(final&&runRecord){runRecord.finish({...info,duration:MATCH_SECONDS},body,stored.length);runRecord=null;}
+    const progress=Math.round((1-clamp(info.clock/MATCH_SECONDS,0,1))*1000);
+    if(progress!==lastMatchProgress){lastMatchProgress=progress;board.style.setProperty('--match-elapsed',progress/10+'%');}
     if(document.body.dataset.matchState!==info.key)document.body.dataset.matchState=info.key;
     setLabel(scoreNodes[0],info.score);setLabel(scoreNodes[1],info.label);
     setLabel(scoreNodes[2],matchTime(info.clock));
@@ -226,6 +232,7 @@ function updateMatchHud(){
 }
 function resetRound(){
     match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,matchSetup.side):null;
+    runRecord=match?recordSolo({team:activeModel.row.id,arena:currentMap,side:matchSetup.side}):null;
     matchTools.setAttribute('aria-expanded','false');document.body.removeAttribute('data-match-tools');
     $('reset').textContent=match?'Restart match':mode==='field'?'Reset field':'Reset sandbox';
     updateMatchHud();
@@ -237,6 +244,10 @@ function replayRound(){
 }
 $('match-replay').onclick=replayRound;
 $('match-menu').onclick=()=>$('open-menu').click();
+$('match-review').onclick=()=>{
+    $('open-menu').click();
+    const menu=$('main-menu');menu.querySelector('[data-pane="replays"]').click();menu.dispatchEvent(new Event('showlatestreplay'));
+};
 $('main-menu').addEventListener('close',updateMatchHud);
 
 function showFortField(currentArena){
@@ -433,6 +444,7 @@ function setMode(next,map=STANDARD_MAP,options={}){
     matchEnabled=next==='match';mode=matchEnabled?'field':next;ground.visible=mode==='sandbox';
     paused=false;releaseControls();$('pause').textContent='Pause';
     currentMap=mode==='field'?(maps.some(entry=>entry.id===map)?map:STANDARD_MAP):null;
+    fieldFill.visible=currentMap===STANDARD_MAP;
     $('arena-label').textContent=currentMap?maps.find(entry=>entry.id===currentMap).name:'FUEL SANDBOX';
     const backdrop=mode==='field'?'#111722':'#253447';
     scene.background.set(backdrop);scene.fog.color.set(backdrop);
@@ -1580,6 +1592,7 @@ function tick(cmd){
         const p=b.body.translation();
         if(b.state==='flying'&&p.y<=RADIUS+.025&&b.body.linvel().y<.4)b.state='floor';
     }
+    if(runRecord&&match?.playable)runRecord.capture(match.seconds,body,match.points,stored.length);
     elapsed+=STEP;
     run++;
 }
@@ -1612,6 +1625,7 @@ async function selectRobot(row) {
 }
 $('reset').onclick=replayRound;
 const focus=vec(),camAt=vec(),focusGoal=vec(),lookGoal=vec(),cameraGoal=vec(),camOffset=vec(),ahead=vec();
+const shadowAxis=vec(),shadowRight=vec(),shadowUp=vec(),shadowAnchor=vec();
 const priorPosition=vec(),priorRotation=new T.Quaternion(),nextRotation=new T.Quaternion();
 let visualBody=null,accum=0,last=performance.now(),report=0,frameMean=16;
 document.addEventListener("visibilitychange",()=>{last=performance.now();accum=0;});
@@ -1829,14 +1843,24 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         }
         const groundCenter=freeCamera.active&&!lite&&mode==='sandbox'?camera.position:p;
         ground.position.set(Math.floor(groundCenter.x),0,Math.floor(groundCenter.z));
-        sun.target.position.set(p.x,0,p.z);
         const lightOffset=sun.userData.offset??[-5,12,6];
-        sun.position.set(p.x+lightOffset[0],lightOffset[1],p.z+lightOffset[2]);
-        contactShadow.visible=!lite&&!renderer?.shadowMap.enabled&&p.y<.27;
+        shadowAnchor.set(p.x,0,p.z);
+        if(renderer?.shadowMap.enabled&&currentMap===STANDARD_MAP){
+            shadowAxis.set(...lightOffset).normalize();
+            shadowRight.crossVectors(up,shadowAxis).normalize();
+            shadowUp.crossVectors(shadowAxis,shadowRight);
+            const stepX=20/sun.shadow.mapSize.x,stepY=16/sun.shadow.mapSize.y;
+            const x=shadowAnchor.dot(shadowRight),y=shadowAnchor.dot(shadowUp);
+            shadowAnchor.addScaledVector(shadowRight,Math.round(x/stepX)*stepX-x)
+                .addScaledVector(shadowUp,Math.round(y/stepY)*stepY-y);
+        }
+        sun.target.position.copy(shadowAnchor);
+        sun.position.set(shadowAnchor.x+lightOffset[0],shadowAnchor.y+lightOffset[1],shadowAnchor.z+lightOffset[2]);
+        contactShadow.visible=!lite&&(currentMap===STANDARD_MAP||!renderer?.shadowMap.enabled)&&p.y<.27;
         if(contactShadow.visible){
             contactShadow.position.set(p.x,.009,p.z);
             contactShadow.scale.set(activeModel.halfX*3.5,activeModel.halfZ*3.15,1);
-            contactMaterial.uniforms.strength.value=.27*(1-clamp(p.y/.28,0,1));
+            contactMaterial.uniforms.strength.value=(renderer?.shadowMap.enabled?.18:.29)*(1-clamp(p.y/.28,0,1));
         }
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
