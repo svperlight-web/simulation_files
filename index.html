@@ -4,14 +4,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=24">
+<link rel="stylesheet" href="./style.css?v=25">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
 <section id="match-hud" aria-label="Solo match scoreboard" hidden>
- <div class="match-points"><span id="match-alliance">BLUE · SCORE</span><b id="match-score">0</b></div>
- <div class="match-timing"><span id="match-phase">Get ready</span><b id="match-clock">2:40</b></div>
- <div class="match-hub"><span>YOUR HUB</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div><span id="match-progress" aria-hidden="true"></span>
+ <div class="match-side match-side-red"><span>Red</span><b id="match-red">–</b></div>
+ <div class="match-timing"><b id="match-clock">2:40</b><span id="match-phase">Get ready</span></div>
+ <div class="match-side match-side-blue"><span>Blue</span><b id="match-blue">0</b></div>
+ <div class="match-hub"><span id="match-alliance">Blue hub</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div>
+ <span id="match-progress" aria-hidden="true"></span>
 </section>
 <div id="match-countdown" aria-live="polite" hidden></div>
 <section id="match-results" aria-labelledby="match-result-title" hidden>
@@ -63,7 +65,7 @@
  <section data-panel="play">
   <div class="practice-layout">
    <div><p id="current-robot"></p>
-   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Standard field · no scenery</span></button><button data-play="themed"><strong>Themed practice</strong><span>Optional snow and beach arenas</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
+   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Standard competition field</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
    <figure class="field-preview" aria-label="Overhead REBUILT layout">
     <div class="field-map"><div class="field-half blue"><i></i><b></b><i></i></div><div class="field-half red"><i></i><b></b><i></i></div></div>
     <figcaption>BLUE ALLIANCE <span>REBUILT FIELD</span> RED ALLIANCE</figcaption>
@@ -83,7 +85,6 @@
      <label>Alliance <select id="match-side"><option value="-1">Blue</option><option value="1">Red</option></select></label>
      <label>Camera <select id="match-camera"><option value="0">Chase camera</option><option value="1">Close chase</option><option value="2">Overview</option></select></label>
      <label>Spawn <select id="match-spawn"><option value="near">Near lane</option><option value="center">Center lane</option><option value="far">Far lane</option></select></label>
-     <label>Arena <select id="match-map"></select></label>
     </div>
     <div id="robot-spec"></div>
     <div class="showcase-actions"><button id="robot-confirm" type="button">Select robot</button><button id="robot-start" type="button">Start solo match</button></div>
@@ -128,5 +129,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=77"></script>
+<script type="module" src="./game.js?v=78"></script>
 </html>

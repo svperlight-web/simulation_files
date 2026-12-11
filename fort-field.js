@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {carpetTexture} from './environments.js?v=15';
+import {carpetTexture} from './environments.js?v=16';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
@@ -25,7 +25,10 @@ export async function loadFortField(renderer){
     const local=new URL('./fort-field.glb',import.meta.url);
     const source='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
     const url=location.hostname.endsWith('.github.io')?source:local.href;
-    const {scene}=await loader.loadAsync(url);
+    const decimator=import('./meshopt_simplifier.js').then(async ({MeshoptSimplifier:m})=>{
+        await m.ready;return m.supported?m:null;
+    }).catch(()=>null);
+    const [{scene},simplifier]=await Promise.all([loader.loadAsync(url),decimator]);
     scene.name='FortFRC REBUILT field';
     scene.updateMatrixWorld(true);
 
@@ -52,6 +55,28 @@ export async function loadFortField(renderer){
     const faces=new Set(),center=new T.Vector3(),vertex=new T.Vector3();
     const panelA=new T.Vector3(),panelB=new T.Vector3(),panelC=new T.Vector3();
     let removedFaces=0;
+    const lods=[];
+    function surfaceIndex(g,indices,xyz){
+        g.setIndex(indices);
+        // Submeshes share the original attribute buffer but should cull by
+        // their own indexed extents, not the entire material's field extents.
+        const position=g.getAttribute('position'),bounds=new T.Box3(),point=new T.Vector3();
+        for(const i of indices)bounds.expandByPoint(point.fromBufferAttribute(position,i));
+        g.boundingBox=bounds;
+        g.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+        if(!xyz||indices.length<600)return;
+        const full=g.index;
+        const data=Uint32Array.from(indices);
+        // The GLB's transformed coordinates are in meters. Keep CAD boundaries
+        // locked and limit visual error to 6 mm; never change physics geometry.
+        const [small]=simplifier.simplify(data,xyz,3,Math.floor(indices.length*.23/3)*3,.006,
+            ['LockBorder','ErrorAbsolute','Sparse','Permissive']);
+        if(small.length>=indices.length*.96||!small.length)return;
+        const Index=full.array.constructor;
+        const compact=new T.BufferAttribute(new Index(small),1);
+        lods.push({g,full,compact});
+        g.setIndex(compact);
+    }
     for(const mesh of meshes){
         const mat=mesh.material;
         if(mat.name==='mat_4'||mat.name==='mat_7'){mesh.visible=false;continue;}
@@ -64,8 +89,10 @@ export async function loadFortField(renderer){
         const {geometry}=mesh,index=geometry.index,positions=geometry.attributes.position;
         if(!index)continue;
         const vertexKeys=new Float64Array(positions.count);
+        const xyz=simplifier?new Float32Array(positions.count*3):null;
         for(let i=0;i<positions.count;i++){
             vertex.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+            if(xyz)vertex.toArray(xyz,i*3);
             const x=Math.round(vertex.x*2500)+32768,y=Math.round(vertex.y*2500)+32768,
                 z=Math.round(vertex.z*2500)+32768;
             vertexKeys[i]=(x*65536+y)*65536+z;
@@ -123,7 +150,7 @@ export async function loadFortField(renderer){
         if(hubFaces.length){
             const hubGeometry=new T.BufferGeometry();
             for(const [name,attribute] of Object.entries(geometry.attributes))hubGeometry.setAttribute(name,attribute);
-            hubGeometry.setIndex(hubFaces);
+            surfaceIndex(hubGeometry,hubFaces,xyz);
             const finish=mat.clone();
             finish.flatShading=true;
             finish.polygonOffset=true;
@@ -137,16 +164,20 @@ export async function loadFortField(renderer){
             if(!lists[i].length)continue;
             const pieceGeometry=new T.BufferGeometry();
             for(const [name,attribute] of Object.entries(geometry.attributes))pieceGeometry.setAttribute(name,attribute);
-            pieceGeometry.setIndex(lists[i]);
+            surfaceIndex(pieceGeometry,lists[i],xyz);
             const piece=new T.Mesh(pieceGeometry,mat.clone());
             piece.receiveShadow=true;
             mesh.add(piece);
             blockers[i-1].parts.push({material:piece.material,opacity:mat.opacity,
                 transparent:mat.transparent,depthWrite:mat.depthWrite});
         }
-        geometry.setIndex(lists[0]);
+        surfaceIndex(geometry,lists[0],xyz);
     }
     scene.userData.removedFaces=removedFaces;
+    scene.userData.fieldDetail=lods.reduce((out,{full,compact})=>[out[0]+full.count/3,out[1]+compact.count/3],[0,0]);
+    scene.userData.setDetail=full=>{
+        for(const entry of lods)entry.g.setIndex(full?entry.full:entry.compact);
+    };
 
     const map=carpetTexture(renderer);
     map.repeat.set(16,8);

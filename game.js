@@ -1,16 +1,16 @@
 import {recordSolo} from './driver-records.js?v=1';
 import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=3';
-import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=1';
+import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=2';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=15';
+import {loadFortField} from './fort-field.js?v=16';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=54';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=55';
 import * as T from 'three';
-import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=15';
+import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments.js?v=16';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
@@ -45,7 +45,7 @@ function renderSize(){
 }
 const messages={
     smooth:'Favors smoother play. Lower resolution and contact shadows.',
-    balanced:'Adjusts resolution to keep play smooth.',
+    balanced:'Adjusts resolution and shadows to keep play smooth.',
     '4k':'Up to 3840 × 2160. Use Smooth if play feels slow.'
 };
 function syncQualityStatus(){
@@ -66,7 +66,7 @@ function updatePixelRatio(){
 function updateLighting(){
     if(!renderer||lite)return;
     const selected=profiles[quality];
-    const mapSize=Math.min(mobile?selected.phoneShadow:selected.shadow,renderer.capabilities.maxTextureSize);
+    const mapSize=Math.min(mobile?selected.phoneShadow:quality==='balanced'&&governor.factor<=.76?0:selected.shadow,renderer.capabilities.maxTextureSize);
     renderer.toneMappingExposure=selected.exposure;
     renderer.shadowMap.enabled=mapSize>0;
     if(mapSize&&sun.shadow.mapSize.x!==mapSize){
@@ -83,7 +83,7 @@ qualitySelect.addEventListener('change',()=>{
     if(new URL(location.href).searchParams.has('quality')){
         const url=new URL(location.href);url.searchParams.set('quality',quality);history.replaceState(null,'',url);
     }
-    updateLighting();resize();
+    updateLighting();updateDetail();resize();
 });
 function showLiteView(){
     if(lite)return;
@@ -131,8 +131,7 @@ const hemi=new T.HemisphereLight('#dceafa','#53657c',.86);
 const fieldFill=new T.DirectionalLight('#b8d4ff',.48);
 fieldFill.position.set(9,7,-11);fieldFill.visible=false;
 scene.add(sun,hemi,fieldFill);
-const adaptive=query.get('culling')!=='off';
-const environments=createEnvironments(scene,sun,hemi,mobile,adaptive);
+const environments=createEnvironments(scene,sun,hemi);
 const perfPanel=$('perf-panel'),perfButton=$('perf-toggle');
 function togglePerf(){perfPanel.hidden=!perfPanel.hidden;perfButton.setAttribute('aria-pressed',String(!perfPanel.hidden));}
 perfButton.onclick=togglePerf;
@@ -142,14 +141,13 @@ let nextPerf=0;
 function reportPerf(now){
  if(perfPanel.hidden||now<nextPerf)return;nextPerf=now+250;
  if(lite||!renderer){perfPanel.textContent='Lightweight 2D view';return;}
- const r=renderer.info.render,s=environments.stats;
+ const r=renderer.info.render,detail=fieldArt?.userData.fieldDetail;
  perfPanel.textContent=[
- 'RENDER DIAGNOSTICS · '+(adaptive?'ADAPTIVE':'BASELINE'),
+ 'RENDER DIAGNOSTICS',
  Math.round(1000/Math.max(1,frameMean))+' FPS  |  '+frameMean.toFixed(1)+' ms',
  'Draw calls '+r.calls.toLocaleString()+'  |  Triangles '+r.triangles.toLocaleString(),
- 'Visible batches '+s.visible+' / '+s.total+'  |  Culled '+s.culled,
- 'LOD 0 / fixed '+s.lod[0]+'  |  LOD 1 '+s.lod[1]+'  |  LOD 2 '+s.lod[2],
- 'Visible instance entries '+s.instances+'  |  Robot draws saved '+(robot?.batchedDraws??0),
+ 'Field detail '+(detail?(quality==='4k'?'FULL':'OPTIMIZED'):'—')+'  |  Shadows '+(renderer.shadowMap.enabled?'LIVE':'CONTACT'),
+ 'Fuel instances '+fuelMesh.count+'  |  Robot draws saved '+(robot?.batchedDraws??0),
  'Render size '+renderSize().join(' × ')+'  |  '+quality.toUpperCase()
  ].join('\n');
 }
@@ -202,7 +200,8 @@ matchTools.onclick=()=>{
     matchTools.setAttribute('aria-expanded',String(open));
     document.body.toggleAttribute('data-match-tools',open);
 };
-const scoreNodes=['score','phase','clock','hub','shift-time','final-score','best'].map(key=>$('match-'+key));
+const scoreNodes=['phase','clock','hub','shift-time','final-score','best'].map(key=>$('match-'+key));
+const redScore=$('match-red'),blueScore=$('match-blue');
 const setLabel=(node,value)=>{const label=String(value);if(node.textContent!==label)node.textContent=label;};
 function updateMatchHud(){
     board.hidden=!match;
@@ -212,21 +211,23 @@ function updateMatchHud(){
     const progress=Math.round((1-clamp(info.clock/MATCH_SECONDS,0,1))*1000);
     if(progress!==lastMatchProgress){lastMatchProgress=progress;board.style.setProperty('--match-elapsed',progress/10+'%');}
     if(document.body.dataset.matchState!==info.key)document.body.dataset.matchState=info.key;
-    setLabel(scoreNodes[0],info.score);setLabel(scoreNodes[1],info.label);
-    setLabel(scoreNodes[2],matchTime(info.clock));
-    setLabel(scoreNodes[3],info.key==='ready'?'Stand by':final?'Final':info.hub?'Active':'Closed');
-    setLabel(scoreNodes[4],info.closedShot&&!final?'No point':match.playable&&body&&outsideMatchZone(body.translation().x)?'Pass zone':info.key.startsWith('shift-')?matchTime(info.remaining):'');
+    setLabel(scoreNodes[0],info.label);
+    setLabel(scoreNodes[1],matchTime(info.clock));
+    setLabel(scoreNodes[2],info.key==='ready'?'Stand by':final?'Final':info.hub?'Active':'Closed');
+    setLabel(scoreNodes[3],info.closedShot&&!final?'No point':match.playable&&body&&outsideMatchZone(body.translation().x)?'Pass zone':info.key.startsWith('shift-')?matchTime(info.remaining):'');
     const color=matchSetup.side<0?'blue':'red';
     if(board.dataset.alliance!==color)board.dataset.alliance=color;
-    setLabel($('match-alliance'),color.toUpperCase()+' · SCORE');
+    setLabel(redScore,color==='red'?info.score:'–');
+    setLabel(blueScore,color==='blue'?info.score:'–');
+    setLabel($('match-alliance'),color+' hub');
     const hubState=info.hub?'active':'inactive';
     if(board.dataset.hub!==hubState)board.dataset.hub=hubState;
     countdown.hidden=info.key!=='ready';
     if(!countdown.hidden)setLabel(countdown,Math.ceil(info.remaining));
     const showFinal=final&&!menuOpen();
     if(showFinal&&results.hidden){
-        setLabel(scoreNodes[5],info.score);
-        setLabel(scoreNodes[6],info.newBest?'New personal best':'Personal best: '+info.best);
+        setLabel(scoreNodes[4],info.score);
+        setLabel(scoreNodes[5],info.newBest?'New personal best':'Personal best: '+info.best);
     }
     results.hidden=!showFinal;
 }
@@ -257,6 +258,7 @@ function showFortField(currentArena){
     fieldLoad.then(model=>{
         if(arena!==currentArena||lite)return;
         fieldArt=model;
+        updateDetail();
         fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
         currentArena.group.visible=false;
         scene.add(fieldArt);
@@ -281,7 +283,14 @@ foamCtx.putImageData(foamGrain,0,0);
 ballMat.map=new T.CanvasTexture(foam);
 ballMat.map.colorSpace=T.SRGBColorSpace;
 const sandboxCount=152;
-const fuelMesh=new T.InstancedMesh(new T.SphereGeometry(RADIUS,14,10),ballMat,FIELD_FUEL_COUNT);
+const fuelHigh=new T.SphereGeometry(RADIUS,14,10);
+const fuelMid=new T.SphereGeometry(RADIUS,10,7);
+const fuelLow=new T.SphereGeometry(RADIUS,8,6);
+const fuelMesh=new T.InstancedMesh(fuelMid,ballMat,FIELD_FUEL_COUNT);
+function updateDetail(){
+    fuelMesh.geometry=quality==='4k'?fuelHigh:quality==='smooth'||governor.factor<=.76?fuelLow:fuelMid;
+    fieldArt?.userData.setDetail?.(quality==='4k');
+}
 fuelMesh.count=0;
 fuelMesh.castShadow=false;
 fuelMesh.receiveShadow=true;
@@ -443,7 +452,7 @@ function setMode(next,map=STANDARD_MAP,options={}){
     }
     matchEnabled=next==='match';mode=matchEnabled?'field':next;ground.visible=mode==='sandbox';
     paused=false;releaseControls();$('pause').textContent='Pause';
-    currentMap=mode==='field'?(maps.some(entry=>entry.id===map)?map:STANDARD_MAP):null;
+    currentMap=mode==='field'?STANDARD_MAP:null;
     fieldFill.visible=currentMap===STANDARD_MAP;
     $('arena-label').textContent=currentMap?maps.find(entry=>entry.id===currentMap).name:'FUEL SANDBOX';
     const backdrop=mode==='field'?'#111722':'#253447';
@@ -1810,7 +1819,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
     last=now;
     // The full-screen home and garage cover the gameplay canvas.
     // Don't render the field twice just to animate the garage preview.
-    if(menuOpen()&&['robots','home'].includes($('main-menu').dataset.openPane)){accum=0;return;}
+    if(document.hidden||menuOpen()){accum=0;governor.sample(now,frameMean,false);return;}
     const input=control();
     const clockActive=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
     if(match&&clockActive)match.advance(raw/1000);
@@ -1893,11 +1902,11 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const intakeLabel=activeModel?.row.id==='5000'?' · '+['BOTH','LARGE','SMALL'][intakeSide]:'';
         update('mechanism',(extend>.95?'OPEN':extend>.04?'MOVING':'STOWED')+intakeLabel);
         if(!lite&&renderer&&governor.sample(now,frameMean,playing)){
-            updatePixelRatio();syncQualityStatus();
+            updateLighting();updateDetail();updatePixelRatio();syncQualityStatus();
         }
     }
     if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});
-    else {environments.update(dt,camera);renderer.render(scene,camera);}
+    else renderer.render(scene,camera);
     reportPerf(now);
 });
 const roster=await (await fetch('./fleet.json?v=18')).json();

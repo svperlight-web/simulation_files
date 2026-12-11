@@ -1,9 +1,9 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=7';
+import {garageView} from './garage-view.js?v=8';
 import {initRecordsUI} from './records-ui.js?v=1';
 import {capacityRows} from './capacity.js?v=2';
-import {chooseMap,maps,STANDARD_MAP} from './environments.js?v=15';
+import {maps,STANDARD_MAP} from './environments.js?v=16';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -56,9 +56,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     let selectedId=selected,draftId=selected,previewed=null;
     const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview),records=initRecordsUI({roster,maps,go:pane});
     const teamBadges=new Set(["581","1114","1425","1678","1690","1706","4915","5000","6328","6800","7769","9072"]);
-    const cardById=new Map(),stageMap=$('match-map'),side=$('match-side');
-    for(const map of maps)stageMap.add(new Option(map.name,map.id));
-    stageMap.value=STANDARD_MAP;
+    const cardById=new Map(),side=$('match-side');
     side.onchange=()=>preview.setAlliance(Number(side.value));
     function sprite(node,i){
         node.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';
@@ -137,7 +135,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     $('robot-confirm').onclick=confirm;
     $('robot-start').onclick=()=>{
         confirm();
-        play('match',stageMap.value,{side:Number(side.value),camera:Number($('match-camera').value),spawn:$('match-spawn').value});
+        play('match',STANDARD_MAP,{side:Number(side.value),camera:Number($('match-camera').value),spawn:$('match-spawn').value});
         menu.close();
     };
     menu.addEventListener('panechange',event=>{
@@ -149,7 +147,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     $('open-menu').onclick=()=>{menu.showModal();pane('home');};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
-    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else if(button.dataset.play==='themed'){chooseMap(menu,id=>{play('field',id);menu.close();},{themedOnly:true});}else{play(button.dataset.play);menu.close();}});
+    menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else{play(button.dataset.play);menu.close();}});
     $('volume').value=settings.volume;$('deadzone').value=settings.deadzone;
     $('volume').oninput=e=>{settings.volume=Number(e.target.value);save();};
     $('deadzone').oninput=e=>{settings.deadzone=Number(e.target.value);save();};

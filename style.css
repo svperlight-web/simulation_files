@@ -400,3 +400,32 @@ body[data-match-state=final] #touch-pad{visibility:hidden}
 
 #score-podium:has(.podium-card:only-child){grid-template-columns:minmax(0,340px);justify-content:center}
 #score-podium:has(.podium-card:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,330px));justify-content:center}
+
+
+/* Competition HUD: the clock sits between the two alliance tiles. Only the
+   player's side has a score in solo practice. No overlays blur the canvas. */
+#match-hud{top:max(8px,env(safe-area-inset-top));grid-template-columns:1fr 1.25fr 1fr;
+ width:min(355px,calc(100vw - 24px));background:#111820dd;color:#f3f6f8;
+ border:0;border-radius:7px;box-shadow:0 2px 8px #08101a45}
+#match-hud>div{padding:4px 10px;gap:2px;min-width:0}
+#match-hud .match-side{position:relative;min-height:43px;flex-direction:row;align-items:center;justify-content:space-between;gap:5px}
+#match-hud .match-side-red{background:#cf3845}
+#match-hud .match-side-blue{background:#286cdb}
+#match-hud .match-side-blue b{order:-1}
+#match-hud[data-alliance=blue] .match-side-red,#match-hud[data-alliance=red] .match-side-blue{opacity:.82}
+#match-hud .match-timing{border:0;background:#17212bea}
+#match-hud .match-side b,#match-hud #match-clock{font-size:clamp(20px,5.4vw,25px);letter-spacing:0;line-height:1}
+#match-hud .match-side span,#match-hud #match-phase{font-size:10px;color:#f6f8fa;letter-spacing:.02em;text-transform:none}
+#match-hud .match-hub{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:center;
+ gap:8px;padding:4px 6px 5px;border-top:1px solid #ffffff1e;background:#0b111bee}
+#match-hud #match-hub,#match-hud #match-shift-time{font-size:10px;text-transform:uppercase;font-weight:800}
+#match-hud #match-shift-time:empty{display:none}
+#match-progress{height:2px;bottom:0;opacity:.85}
+body[data-match-state]>header{display:none}
+body[data-match-state]>aside{box-shadow:none}
+body[data-match-state]>footer{box-shadow:none;border-radius:4px;background:#111820e8}
+@media(max-width:1090px){body[data-match-state]>aside{top:calc(83px + env(safe-area-inset-top))}}
+@media(max-height:480px) and (orientation:landscape){
+ body[data-match-state]>aside{top:8px}
+ #match-hud{width:min(320px,47vw);min-width:0}
+}
