@@ -1,6 +1,6 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=25';
 import {shooterProfile} from './shooters.js?v=18';
-import {garageView} from './garage-view.js?v=2';
+import {garageView} from './garage-view.js?v=3';
 import {capacityRows} from './capacity.js?v=2';
 import {chooseMap,maps} from './environments.js?v=12';
 const rows=[
@@ -54,6 +54,7 @@ function rebuild(){
 export function initMenu({roster,selected,choose,play,canPreview}){
     let selectedId=selected,draftId=selected,previewed=null;
     const rail=$('garage'),stage=$('robot-stage'),preview=garageView(stage,canPreview);
+    const teamBadges=new Set(["581","1114","1425","1678","1690","1706","4915","5000","6328","6800","7769","9072"]);
     const cardById=new Map(),stageMap=$('match-map'),side=$('match-side');
     for(const map of maps)stageMap.add(new Option(map.name,map.id));
     side.onchange=()=>preview.setAlliance(Number(side.value));
@@ -75,7 +76,10 @@ export function initMenu({roster,selected,choose,play,canPreview}){
     for(const [i,entry] of roster.entries()){
         const button=document.createElement('button');
         button.type='button';button.className='robot-choice';button.dataset.team=entry.id;
-        const icon=document.createElement('span');icon.className='roster-thumb';icon.setAttribute('aria-hidden','true');sprite(icon,i);
+        const icon=document.createElement('span');icon.className='roster-thumb';icon.setAttribute('aria-hidden','true');
+        if(teamBadges.has(entry.id)){icon.classList.add('team-badge');sprite(icon,i);}
+        else{icon.classList.add('team-badge-fallback');icon.textContent=entry.id;}
+        button.setAttribute('aria-label',entry.id+' '+entry.name);
         const label=document.createElement('span');label.className='roster-team';label.textContent=entry.id;
         const title=document.createElement('span');title.className='roster-name';title.textContent=entry.name;
         button.append(icon,label,title);button.onclick=()=>browse(entry.id);
@@ -151,7 +155,7 @@ export function initMenu({roster,selected,choose,play,canPreview}){
         else {previewed=null;preview.hide();if(event.detail==='scores')scores();}
     });
     menu.addEventListener('close',()=>{previewed=null;preview.hide();draftId=selectedId;});
-    $('open-menu').onclick=()=>{menu.showModal();pane(selectedPane);};
+    $('open-menu').onclick=()=>{menu.showModal();pane('home');};
     $('return-game').onclick=()=>menu.close();
     menu.querySelectorAll('[data-pane]').forEach(button=>button.onclick=()=>pane(button.dataset.pane));
     menu.querySelectorAll('[data-play]').forEach(button=>button.onclick=()=>{if(button.dataset.play==='match'){pane('robots');}else if(button.dataset.play==='field'){chooseMap(menu,id=>{play(button.dataset.play,id);menu.close();});}else{play(button.dataset.play);menu.close();}});

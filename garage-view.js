@@ -9,6 +9,12 @@ export function garageView(stage,use3D){
     const key=new T.DirectionalLight('#fff0dd',2.25);key.position.set(2.5,3.1,1.4);
     const rim=new T.DirectionalLight('#a6c8ff',1.4);rim.position.set(-2.2,1.45,-2.4);
     scene.add(lights,key,rim);
+    const contact=new T.Mesh(new T.PlaneGeometry(1.7,1.7),new T.ShaderMaterial({
+        transparent:true,depthWrite:false,
+        vertexShader:'varying vec2 spot; void main(){spot=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader:'varying vec2 spot; void main(){float a=.72*(1.-smoothstep(.30,1.,length(spot))); gl_FragColor=vec4(.008,.015,.036,a);}'
+    }));
+    contact.rotation.x=-Math.PI/2;contact.position.y=.003;scene.add(contact);
     const orbit=stage.querySelector('[data-garage-orbit]'),open=stage.querySelector('[data-garage-deploy]');
     function frame(){
         if(!render||!model||!stage.clientWidth)return;

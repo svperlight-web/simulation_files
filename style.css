@@ -161,7 +161,7 @@ body[data-match-state=final] #touch-pad{visibility:hidden}
 /* Full-field launch screen. The field art is a Fuel Lab render, not a reference screenshot. */
 #main-menu[data-open-pane="home"]{
  inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;
- border:0;border-radius:0;background:#0b1323 url('./menu-field.webp?v=1') 56% 50%/cover no-repeat;
+ border:0;border-radius:0;background:#0b1323 url('./menu-field.webp?v=2') 56% 50%/cover no-repeat;
  color:#f6f9ff;isolation:isolate
 }
 #main-menu[data-open-pane="home"]::before{
@@ -233,3 +233,91 @@ body[data-match-state=final] #touch-pad{visibility:hidden}
  #main-menu[data-open-pane="home"] nav button{font-size:1.18rem;min-height:30px}
 }
 #main-menu .stage-label button[aria-pressed="true"]{background:#264f88;color:#f5f9ff;border-color:#98c6ff}
+
+/* Field-level inspection with a logo-first lineup and a dedicated setup panel. */
+#main-menu[data-open-pane="robots"]{
+ width:100vw;max-width:none;height:100dvh;max-height:none;inset:0;margin:0;
+ padding:clamp(8px,1vw,15px);border:0;border-radius:0;
+ background:#0a1425 url('./garage-field.webp?v=1') center center/cover no-repeat;
+}
+#main-menu[data-open-pane="robots"] .menu-head{display:none}
+#main-menu[data-open-pane="robots"] nav{height:49px;position:absolute;top:12px;left:12px;z-index:4;border:0;padding:0}
+#main-menu[data-open-pane="robots"] nav button:not([data-pane="home"]){display:none}
+#main-menu[data-open-pane="robots"] nav button[data-pane="home"]{
+ background:#164590;color:white;border-color:#86adf1;font-size:1.17rem;padding:.48rem .8rem;min-height:44px
+}
+.garage-heading{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#main-menu[data-open-pane="robots"] .showcase-main{
+ min-height:calc(100dvh - 30px);grid-template-columns:minmax(0,1.55fr) minmax(335px,1fr);
+ grid-template-rows:minmax(310px,1fr) auto;gap:9px
+}
+#main-menu[data-open-pane="robots"] #robot-stage{
+ height:100%;min-height:310px;border:0;border-radius:8px;overflow:hidden;
+ background:linear-gradient(0deg,#06142ead,transparent 38%,transparent 76%,#08152a50);
+}
+#main-menu[data-open-pane="robots"] #robot-stage::before{
+ inset:auto 15% 10% 15%;height:16%;transform:none;mask-image:none;
+ background:radial-gradient(ellipse,#041126be 0%,#04102238 52%,transparent 73%);
+ opacity:.85
+}
+#main-menu[data-open-pane="robots"] #robot-poster{width:min(75%,540px);top:54%}
+#main-menu[data-open-pane="robots"] .stage-label{inset:auto 14px 10px}
+#main-menu[data-open-pane="robots"] .stage-label span{color:#dce8ff;text-shadow:0 2px 8px #07162a}
+#main-menu[data-open-pane="robots"] .showcase-details{
+ padding:0 10px 10px;background:#0c1422f7;border:1px solid #52709b;min-height:100%;border-radius:8px
+}
+#main-menu[data-open-pane="robots"] .match-setup-title{
+ margin:0 -10px 9px;padding:clamp(10px,1.15vw,18px);font-size:clamp(1.3rem,2vw,2rem);
+ background:#192238;border-bottom:2px solid #8ca8d2;text-align:center;border-radius:8px 8px 0 0;color:#f5f8ff
+}
+#main-menu[data-open-pane="robots"] .match-settings{gap:6px;margin-bottom:16px}
+#main-menu[data-open-pane="robots"] .match-settings label{font-size:.9rem;padding:7px 9px}
+#main-menu[data-open-pane="robots"] .match-settings select{
+ min-height:40px;background:#133d88;border-color:#3b6bb7;color:#f5f9ff;font-size:.83rem
+}
+#main-menu[data-open-pane="robots"] .showcase-actions{margin-top:auto;padding-top:10px}
+#main-menu[data-open-pane="robots"] #robot-start{font-size:1.02rem;background:#1647a0;min-height:47px}
+#main-menu[data-open-pane="robots"] .showcase-roster{
+ background:#0b1424f7;border:1px solid #52709b;border-radius:8px;overflow:hidden
+}
+#main-menu[data-open-pane="robots"] .roster-heading{
+ margin:0;padding:7px 8px 7px 13px;background:#192238;border-bottom:2px solid #8ca8d2
+}
+.roster-heading h3{margin:0;font-size:clamp(1.3rem,2vw,2rem);line-height:1.15}
+#main-menu[data-open-pane="robots"] .garage-fleet-tag{
+ display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:4px 8px;
+ background:#0a1425;color:#dde8ff;border-radius:5px
+}
+#main-menu[data-open-pane="robots"] #garage{margin:0;padding:8px 6px 10px;gap:6px}
+#main-menu[data-open-pane="robots"] #garage .robot-choice{
+ flex-basis:clamp(94px,9.2vw,142px);gap:5px;align-items:center;border-color:transparent;
+ background:transparent;padding:6px 4px 8px;border-radius:7px;min-width:0
+}
+#main-menu[data-open-pane="robots"] #garage .robot-choice[aria-pressed="true"]{
+ background:#153f96;border-color:#e0eeff;box-shadow:0 0 0 1px #d6e8ff
+}
+#main-menu[data-open-pane="robots"] #garage .robot-choice:hover{background:#234775}
+#main-menu[data-open-pane="robots"] .team-badge,#main-menu[data-open-pane="robots"] .team-badge-fallback{
+ aspect-ratio:1;width:min(100%,92px);background-color:transparent;background-repeat:no-repeat;
+}
+#main-menu[data-open-pane="robots"] .team-badge{
+ background-image:url('./team-badges.webp?v=1');image-rendering:crisp-edges;image-rendering:pixelated
+}
+#main-menu[data-open-pane="robots"] .team-badge-fallback{
+ background-image:none;display:grid;place-items:center;color:#c8ddff;background-color:#263b5a;
+ font-size:1.16rem;font-weight:900
+}
+#main-menu[data-open-pane="robots"] .roster-team{font-size:1.04rem;color:#fff}
+#main-menu[data-open-pane="robots"] .roster-name{font-size:.65rem;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:690px){
+ #main-menu[data-open-pane="robots"]{background-position:49% center}
+ #main-menu[data-open-pane="robots"] .showcase-main{grid-template-areas:"preview" "roster" "setup";grid-template-columns:1fr;grid-template-rows:auto;gap:6px}
+ #main-menu[data-open-pane="robots"] #robot-stage{height:clamp(177px,27dvh,240px);min-height:0}
+ #main-menu[data-open-pane="robots"] nav{top:11px;left:11px}
+ #main-menu[data-open-pane="robots"] nav button[data-pane="home"]{font-size:.9rem;min-height:38px}
+ #main-menu[data-open-pane="robots"] #garage .robot-choice{flex-basis:84px;}
+ #main-menu[data-open-pane="robots"] .showcase-details{min-height:0}
+ #main-menu[data-open-pane="robots"] .match-settings{margin-bottom:9px}
+ #main-menu[data-open-pane="robots"] .match-settings label{padding:4px 7px;font-size:.83rem}
+ #main-menu[data-open-pane="robots"] .match-settings select{min-height:34px}
+}
