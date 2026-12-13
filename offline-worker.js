@@ -1,12 +1,13 @@
 // Keep the version and the static module URLs in step with index.html.
-const cacheName='fuel-lab-offline-79-visuals';
+const cacheName='fuel-lab-offline-80-sync';
 const scope=self.registration.scope;
 const home=new URL('./',scope).href;
 const index=new URL('index.html',scope).href;
 const marker=new URL('offline-complete',scope).href;
 const remoteField='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
 const urls=[
-    'index.html','style.css?v=26','game.js?v=79','three.module.js','rapier.js','render-quality.js?v=2','match-mode.js?v=3','garage-view.js?v=9','robot-showcase.webp?v=1','menu-field.webp?v=2','garage-field.webp?v=1','team-badges.webp?v=1',
+    'fixed-clock.js?v=1','field-culling.js?v=1',
+    'index.html','style.css?v=26','game.js?v=80','three.module.js','rapier.js','render-quality.js?v=2','match-mode.js?v=4','garage-view.js?v=9','robot-showcase.webp?v=1','menu-field.webp?v=2','garage-field.webp?v=1','team-badges.webp?v=1',
     'fuel-flow.js?v=26','hopper-floor.js?v=2','hopper-net.js?v=4','hub.js?v=3','hub.js?v=2',
     'field-fuel.js?v=2','fort-field.js?v=17','shooters.js?v=18','arena.js?v=27',
     'menu.js?v=56','environments.js?v=17','RoomEnvironment.js','driver-records.js?v=1','records-ui.js?v=1','start-spot.js?v=1','robot.js?v=41','physics.js?v=25','lite-view.js?v=6','free-camera.js?v=1',

@@ -1,6 +1,8 @@
+import {fieldCulling} from './field-culling.js?v=1';
+import {fixedClock} from './fixed-clock.js?v=1';
 import {legalStartSpot} from './start-spot.js?v=1';
 import {recordSolo} from './driver-records.js?v=1';
-import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=3';
+import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=4';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=2';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
@@ -250,6 +252,7 @@ function updateMatchHud(){
     results.hidden=!showFinal;
 }
 function resetRound(){
+    resetTiming();
     match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,matchSetup.side):null;
     runRecord=match?recordSolo({team:activeModel.row.id,arena:currentMap,side:matchSetup.side}):null;
     toggleScoreDetail(false);
@@ -281,6 +284,8 @@ function showFortField(currentArena){
         fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
         currentArena.group.visible=false;
         scene.add(fieldArt);
+        fieldArt.updateMatrixWorld(true);
+        fieldArt.userData.cull??=fieldCulling(fieldArt);
     }).catch(error=>console.warn('Using the practice field while the FortFRC field is unavailable',error));
 }
 // Guided fuel is carried in robot coordinates. Loose fuel uses Rapier.
@@ -357,7 +362,7 @@ $('camera').onclick=()=>{
 };
 $('pause').onclick=togglePause;
 function togglePause(){
-    paused=!paused;releaseControls();
+    paused=!paused;releaseControls();resetTiming();
     $('pause').textContent=paused?'Resume':'Pause';
     status.textContent=paused?'Paused':(loading?'Loading robot…':'');
 }
@@ -1657,7 +1662,7 @@ const focus=vec(),camAt=vec(),focusGoal=vec(),lookGoal=vec(),cameraGoal=vec(),ca
 const shadowAxis=vec(),shadowRight=vec(),shadowUp=vec(),shadowAnchor=vec();
 const priorPosition=vec(),priorRotation=new T.Quaternion(),nextRotation=new T.Quaternion();
 let visualBody=null,accum=0,last=performance.now(),report=0,frameMean=16;
-document.addEventListener("visibilitychange",()=>{last=performance.now();accum=0;});
+document.addEventListener("visibilitychange",()=>{last=performance.now();resetTiming();});
 function capturePose(){
     if(!body)return;
     const p=body.translation(),q=body.rotation();
@@ -1670,7 +1675,7 @@ function sampledPose(alpha,out,orientation){
     nextRotation.set(q.x,q.y,q.z,q.w);
     orientation.copy(priorRotation).slerp(nextRotation,alpha);
 }
-const inspection={ready:false,snapshot:()=>({shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,arena:currentMap,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
+const inspection={ready:false,snapshot:()=>({renderedFrames,shots,elapsed,mode,intakeSide,secondaryDeploy,team:activeModel?.row.id,arena:currentMap,loaded:stored.length,inFlight:balls.filter(b=>b.state==='flying').length,intaking:captured.length,deploy,hopper,extend,spin,pixels,view:lite?'lite':'3d',sceneMeshes:renderer?.info.render.calls??0,tracks:robot?.tracks.length,physicsSteps:run,
     position:body?.translation(),velocity:body?.linvel(),quality,resolution:renderSize(),batchedDraws:robot?.batchedDraws??0,match:match?.snapshot()??null})};
 window.fieldLab=inspection;
 if(!renderer)showLiteView();
@@ -1831,25 +1836,52 @@ if(verify){
         return result;
     };
 }
-if(!manualPhysics)requestAnimationFrame(function draw(now){
+// On a saturated GPU avoid queuing stale poses behind an unfinished frame.
+// Poll a WebGL2 fence without waiting. Keep sampling input and updating the HUD.
+let pendingFrame=null,renderedFrames=0;
+function gpuBusy(){
+    if(!pendingFrame||lite)return false;
+    const gl=renderer.getContext();
+    if(gl.clientWaitSync(pendingFrame,0,0)===gl.TIMEOUT_EXPIRED)return true;
+    gl.deleteSync(pendingFrame);
+    pendingFrame=null;
+    return false;
+}
+const clock=fixedClock(STEP);
+function resetTiming(){
+    clock.reset(performance.now());
+    accum=0;
+}
+$('main-menu').addEventListener('close',resetTiming);
+function pump(){
+    if(document.hidden||menuOpen()||!robot||loading||paused){
+        resetTiming();
+        return;
+    }
+    const input=control();
+    const alpha=clock.advance(performance.now(),match,()=>{
+        if(!lite)capturePose();
+        tick(input);
+    });
+    accum=alpha*STEP;
+}
+// A slow WebGL presentation must not determine how often inputs and
+// simulation run. The same monotonic clock also serves high-refresh displays.
+if(!manualPhysics)setInterval(pump,1000*STEP);
+if(!manualPhysics)requestAnimationFrame(function draw(){
+    const now=performance.now();
     requestAnimationFrame(draw);
+    pump();
+    if(match)updateMatchHud();
+    if(!document.hidden&&!menuOpen()&&gpuBusy())return;
     const raw=now-last;
-    const dt=clamp(raw/1000,0,.065);
+    const dt=clamp(raw/1000,0,1);
     frameMean=response(raw,frameMean,1.2,dt);
     last=now;
     // The full-screen home and garage cover the gameplay canvas.
     // Don't render the field twice just to animate the garage preview.
     if(document.hidden||menuOpen()){accum=0;governor.sample(now,frameMean,false);return;}
-    const input=control();
-    const clockActive=robot&&!paused&&!loading&&!document.hidden&&!menuOpen();
-    if(match&&clockActive)match.advance(raw/1000);
-    if(match)updateMatchHud();
-    const playing=clockActive&&(!match||match.playable);
-    if(playing){
-        if(visualBody!==body)capturePose();
-        accum+=dt;
-        for(let i=0;accum>=STEP&&i<8;i++,accum-=STEP){if(!lite)capturePose();tick(input);}
-    }else accum=0;
+    const playing=robot&&!paused&&!loading&&(!match||match.playable);
     if(robot&&body){
         const {position:p,quaternion:rotation}=robot.wrapper;
         sampledPose(playing&&!lite?clamp(accum/STEP,0,1):1,p,rotation);
@@ -1894,6 +1926,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
             contactMaterial.uniforms.strength.value=(renderer?.shadowMap.enabled?.18:.29)*(1-clamp(p.y/.28,0,1));
         }
         fieldArt?.userData.updateDetail?.(camera.position,quality,governor.factor);
+        fieldArt?.userData.cull?.(camera);
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt,settings.fade);
     }
     let fuelMoved=false;
@@ -1929,7 +1962,14 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         }
     }
     if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});
-    else renderer.render(scene,camera);
+    else {
+        renderer.render(scene,camera);
+        if(frameMean>40){
+            const gl=renderer.getContext();
+            pendingFrame=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        }
+    }
+    renderedFrames++;
     reportPerf(now);
 });
 const roster=await (await fetch('./fleet.json?v=18')).json();

@@ -35,6 +35,9 @@ export function createSoloMatch(team,random=Math.random,side=-1){
         advance(dt){
             if(!Number.isFinite(dt)||dt<=0||time>=MATCH_SECONDS)return;
             time=Math.min(MATCH_SECONDS,time+dt);
+            // Avoid an extra tick at exact countdown, shift and final boundaries.
+            const whole=Math.round(time);
+            if(Math.abs(time-whole)<1e-10)time=whole;
             if(time===MATCH_SECONDS&&score>best){
                 best=score;newBest=true;
                 try{localStorage.setItem(key,String(best));}catch{}
