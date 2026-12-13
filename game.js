@@ -1,3 +1,4 @@
+import {optimizeLighting} from './lighting.js?v=1';
 import {fieldCulling} from './field-culling.js?v=1';
 import {fixedClock} from './fixed-clock.js?v=1';
 import {legalStartSpot} from './start-spot.js?v=1';
@@ -8,7 +9,7 @@ import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=17';
+import {loadFortField} from './fort-field.js?v=18';
 import {fuelChannel,shooterProfile,downpourShotVariation} from './shooters.js?v=18';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
 import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=56';
@@ -284,6 +285,7 @@ function showFortField(currentArena){
         fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
         currentArena.group.visible=false;
         scene.add(fieldArt);
+        optimizeLighting(fieldArt);
         fieldArt.updateMatrixWorld(true);
         fieldArt.userData.cull??=fieldCulling(fieldArt);
     }).catch(error=>console.warn('Using the practice field while the FortFRC field is unavailable',error));
@@ -321,6 +323,7 @@ fuelMesh.receiveShadow=true;
 fuelMesh.frustumCulled=false;
 fuelMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 scene.add(fuelMesh);
+optimizeLighting(fuelMesh);
 const inst=new T.Object3D();
 const balls=[];
 const grid=new FuelGrid();
@@ -339,8 +342,9 @@ addEventListener('keydown',e=>{
     if(Object.values(settings.bindings).some(binding=>binding.key===e.code))e.preventDefault();
     if(e.code==='Escape'&&!e.repeat)togglePause();
     buttons.add(e.code);
+    if(!e.repeat)sampleTransition();
 });
-addEventListener('keyup',e=>buttons.delete(e.code));
+addEventListener('keyup',e=>{if(buttons.delete(e.code))sampleTransition();});
 const freeCamera=createFreeCamera({
     camera,viewport:$('viewport'),isLite:()=>Boolean(lite),canMove:()=>Boolean(body)&&!loading&&!menuOpen(),
     keyInUse:code=>Object.values(settings.bindings).some(binding=>binding.key===code),
@@ -377,10 +381,12 @@ for(const key of document.querySelectorAll('[data-touch]')){
             // Keep a quick touch alive long enough for the flywheel and feed.
             touchShot={shot:shots,until:elapsed+2.4};
         }
+        sampleTransition();
     };
     key.onlostpointercapture=key.onpointercancel=key.onpointerup=e=>{
-        touches.delete(e.pointerId);
+        const released=touches.delete(e.pointerId);
         if(e.type==='pointercancel'&&key.dataset.touch==='shoot')touchShot=null;
+        if(released)sampleTransition();
     };
 }
 function releaseControls(){buttons.clear();touches.clear();touchShot=null;freeCamera.clear();}
@@ -1853,6 +1859,20 @@ function resetTiming(){
     accum=0;
 }
 $('main-menu').addEventListener('close',resetTiming);
+// Input events can arrive while the browser delays both timers and drawing.
+// Consume only steps already owed by the shared clock, never an extra tick.
+function sampleTransition(){
+    if(manualPhysics)return;
+    const previousStep=run;
+    pump();
+    // If the key arrived between ticks, request the next due step at input
+    // priority. The interval remains the fallback on older browsers.
+    if(run===previousStep && robot && !paused && !loading && !menuOpen()){
+        window.scheduler?.postTask?.(pump,{
+            priority:'user-blocking',delay:Math.ceil((STEP-accum)*1000)
+        });
+    }
+}
 function pump(){
     if(document.hidden||menuOpen()||!robot||loading||paused){
         resetTiming();
@@ -1867,7 +1887,7 @@ function pump(){
 }
 // A slow WebGL presentation must not determine how often inputs and
 // simulation run. The same monotonic clock also serves high-refresh displays.
-if(!manualPhysics)setInterval(pump,1000*STEP);
+if(!manualPhysics)setInterval(pump,Math.max(4,500*STEP));
 if(!manualPhysics)requestAnimationFrame(function draw(){
     const now=performance.now();
     requestAnimationFrame(draw);

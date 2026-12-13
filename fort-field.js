@@ -262,6 +262,41 @@ export async function loadFortField(renderer){
         }
         for(let z=-3.35;z<3.7;z+=.73)shadowPatch(side*8.17,z,.62,.64,.18);
     }
+    // Paint the field markings and ambient occlusion into the same contact
+    // layer as the furniture. All coordinates below are in field metres.
+    ink.save();
+    ink.translate(shadeMap.width/2,shadeMap.height/2);
+    ink.scale(shadeMap.width/16.54,shadeMap.height/8.07);
+    for(const side of [-1,1]){
+        ink.save();
+        ink.scale(side,side);
+        const accent=side<0?'#2878da':'#db3548';
+        // Carpet seams and reflected alliance colour along the driver wall.
+        const spill=ink.createLinearGradient(8.27,0,7.38,0);
+        spill.addColorStop(0,accent+'55');spill.addColorStop(1,accent+'00');
+        ink.fillStyle=spill;ink.fillRect(7.38,-4.035,.89,8.07);
+        ink.fillStyle=accent;
+        ink.fillRect(8.10,-3.95,.055,7.9);
+        for(const edge of [-1,1])ink.fillRect(3.645,edge*3.94-.027,4.49,.054);
+        // Soft rail shadows and the tower's ladder silhouette.
+        const rim=ink.createLinearGradient(0,4.035,0,3.75);
+        rim.addColorStop(0,'#0c162b70');rim.addColorStop(1,'#0c162b00');
+        ink.fillStyle=rim;ink.fillRect(-8.27,3.75,16.54,.285);
+        ink.strokeStyle='rgba(14,25,45,.19)';ink.lineWidth=.052;
+        ink.beginPath();
+        for(const z of [-.716,.138]){
+            ink.moveTo(7.21,z);ink.lineTo(7.21+side*.56,z-side*.7);
+        }
+        for(const h of [.69,1.18,1.69]){
+            ink.moveTo(7.21+side*h*.31,-.716-side*h*.38);
+            ink.lineTo(7.21+side*h*.31,.138-side*h*.38);
+        }
+        ink.stroke();
+        ink.restore();
+    }
+    ink.fillStyle='rgba(245,249,255,.82)';
+    ink.fillRect(-.024,-4.035,.048,8.07);
+    ink.restore();
     const contactTexture=new T.CanvasTexture(shadeMap);contactTexture.colorSpace=T.SRGBColorSpace;
     const contactDecal=new T.Mesh(floor.geometry,new T.MeshBasicMaterial({
         map:contactTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
