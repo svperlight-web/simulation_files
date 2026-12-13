@@ -55,7 +55,7 @@ export function createLiteView(){
     function outline(x,z,w,h,color){
         ctx.fillStyle=color;ctx.fillRect(x-w*.5,z-h*.5,w,h);
     }
-    function draw({arena,body,robot,model,balls,deploy,secondaryDeploy,view,freeView}){
+    function draw({ghost,arena,body,robot,model,balls,deploy,secondaryDeploy,view,freeView}){
         ctx.setTransform(ratio,0,0,ratio,0,0);
         ctx.fillStyle='#111b28';ctx.fillRect(0,0,width,height);
         if(!body||!robot)return;
@@ -88,6 +88,11 @@ export function createLiteView(){
                 ctx.moveTo(center.x-edge,z);ctx.lineTo(center.x+edge,z);
             }
             ctx.stroke();
+        }
+        if(ghost){
+            ctx.save();ctx.translate(ghost.x,ghost.z);ctx.rotate(ghost.heading);
+            outline(0,0,.82,.79,'#52ffce88');outline(.38,0,.12,.79,'#baffea');
+            ctx.restore();
         }
         ctx.save();
         ctx.translate(p.x,p.z);

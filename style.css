@@ -465,3 +465,57 @@ body[data-match-state]>footer{box-shadow:none;border-radius:4px;background:#1118
 #score-close{min-width:32px;padding:2px 7px}
 @media(max-width:1090px){#score-detail{top:calc(133px + env(safe-area-inset-top))}}
 @media(max-height:480px) and (orientation:landscape){#score-detail{top:84px;right:8px;left:auto;transform:none}}
+
+/* Session setup and the post-run debrief */
+#session-hint,#pace-settings p{font-size:.79rem;color:#bdd1e6;line-height:1.45;margin:2px 4px}
+#pace-settings{margin:0 0 10px;padding:10px 12px}
+#pace-settings summary{font-size:.89rem}
+#pace-state{float:right;color:#8ee6cb}
+#pace-settings label{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+#pace-settings input{max-width:100%}
+#pace-settings #pace-message{color:#99eaca}
+#drive-options{margin:14px 0;min-width:0;border:1px solid #425f81;border-radius:10px;padding:14px;display:grid;gap:12px}
+#drive-options legend{font-weight:800;padding:0 8px}
+#drive-options label{display:grid;grid-template-columns:minmax(94px,1fr) minmax(70px,1.5fr) 44px;gap:8px;align-items:center;font-size:.87rem}
+#drive-options select{grid-column:2/-1}
+#drive-options input{width:100%;accent-color:#95e4cb;min-width:0}
+#drive-options output{font-variant-numeric:tabular-nums;text-align:right;color:#98edce}
+#drive-options small{color:#bdd1e6}
+#drive-reset{justify-self:start}
+#match-hud #race-bar{grid-column:1/-1;background:#103333ed;color:#a0ffdb;font-size:11px;font-weight:750}
+#race-bar[hidden],#match-review[hidden],#pace-file[hidden]{display:none!important}
+#match-results{max-height:91dvh;overflow:auto;top:50%;width:min(412px,calc(100vw - 24px))}
+#run-stats{display:grid;grid-template-columns:repeat(3,1fr);background:#091628;border-radius:10px;padding:12px 4px;color:#bcd0e5;font-size:.8rem}
+#run-stats dd{font-size:1.1rem;margin:6px 0 0;font-weight:800;color:white}
+#save-pace{color:#a2ead7;background:none;border:0;text-decoration:underline;margin-bottom:12px}
+.match-actions{flex-wrap:wrap}
+#score-detail{max-height:66vh;overflow:auto}
+
+/* Keep the roster and launch controls reachable while adjusting a start. */
+@media(min-width:691px){
+ #main-menu[data-open-pane="robots"] .showcase-main{
+  grid-template-areas:"preview setup" "roster setup";
+  height:max(510px,calc(100dvh - 30px));min-height:0;grid-template-rows:minmax(255px,1fr) auto
+ }
+ #main-menu[data-open-pane="robots"] #robot-stage{min-height:0}
+ #main-menu[data-open-pane="robots"] .showcase-details{
+  height:100%;min-height:0;overflow:auto;scrollbar-color:#49688c #101929
+ }
+ #main-menu[data-open-pane="robots"] .showcase-details>*{flex-shrink:0}
+ #main-menu[data-open-pane="robots"] .showcase-actions{
+  position:sticky;bottom:-10px;background:#0c1422;z-index:2;padding:9px 0;
+  border-top:1px solid #334968
+ }
+ #main-menu[data-open-pane="robots"] .team-badge{width:clamp(48px,8vh,80px)}
+}
+#main-menu[data-open-pane="robots"] #robot-start{background:#94edce;color:#0d2b29;border-color:#94edce;font-weight:800}
+#main-menu[data-open-pane="robots"] #robot-start:disabled{opacity:.55}
+@media(max-width:1090px) and (min-height:481px){
+ body[data-match-state]:has(#race-bar:not([hidden]))>aside{top:calc(108px + env(safe-area-inset-top))}
+ body:has(#race-bar:not([hidden])) #score-detail{top:calc(158px + env(safe-area-inset-top))}
+}
+#run-review{background:#0a1626;border-radius:9px;padding:10px;color:#ffdc83}
+#run-review summary{cursor:pointer;font-weight:700}
+#run-review canvas{position:static;height:auto;width:100%;margin:8px 0;border-radius:6px}
+#run-review input{width:100%;accent-color:#ffdc83;margin:10px 0 0}
+#run-review output{color:#eaf1fa;font-size:.8rem}

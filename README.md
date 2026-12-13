@@ -4,6 +4,25 @@
 
 Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
 
+## Driver practice in v82
+
+Open **Play**, select a team and choose a session in the garage. All sessions start with a three-second countdown. You drive the robot in Auto.
+
+| Session | Duration | What to practice |
+| --- | --- | --- |
+| Solo match | 2:40 | Plan cycles around hub shifts. Standard solo runs save to the local leaderboard. |
+| Auto sprint | 0:20 | Try different starting positions and compare time to first score. |
+| Cycle drill | 1:00 | Repeat pickup and scoring trips with the hub active throughout. |
+| Outpost drill | 1:30 | Collect fuel near your alliance wall. The outpost releases its staged inventory at 0.6-second intervals when the exit is clear. |
+
+**Race a ghost** uses your best completed v82 run for the same robot, session and alliance, or a Fuel Lab ghost JSON file saved from another results screen. Files may use a different team. The mint marker cannot collide or pick up fuel. Ghosts use the recorded hub shift order. Ghost races and short drills stay off the solo leaderboard. Practice records stay in this browser and may be cleared with site data.
+
+**Review route** on the results screen shows your gold path and, in a race, the mint reference path. Drag the time slider to inspect points and onboard fuel. Launches include passes. Press **B** for live score detail unless you bound B to a driving control.
+
+**Settings → Drive tuning** saves your command speed, turn rate, release braking and controller stick exponent. Follow camera uses the chase direction in 3D and screen up in Lite. Alliance wall always drives forward from your wall toward midfield. Robot nose follows the chassis. The 3D driver station has a fixed viewpoint and tracks the robot. The obstacle fade option also lets the chase camera move closer when a wall or hub would block its view.
+
+The motor response accounts for the estimated inertia of onboard fuel and the available traction on slopes. The tuning is a simulation approximation. There are no simulated alliance partners, opposing drivers or scored climbs.
+
 Use **Free camera** to look around while the robot still drives normally. Drag to look, use arrow keys to fly (Alt + arrows if you bound the arrows to driving), and use Page Up/Down or scroll for height and distance. On touchscreens, drag to look; use two fingers to pan or pinch. The lightweight view pans and zooms from above. Tap **Free camera** again, or choose a follow camera, to go back.
 
 Fuel rolls on each hopper's support geometry, queues at its feeder, and follows that robot's modeled chute and outlet. The garage's load figures are measured examples, not capacity caps: pickup continues only while a whole ball can clear the inlet and find room. A flexible net responds to balls pressing on it.
@@ -14,14 +33,16 @@ For offline play, open **Menu → Settings → Save for offline play** while con
 
 GitHub Pages publishes automatically when changes reach the [playable repository’s main branch](https://github.com/svperlight-web/fuel-lab/tree/main). The [source repository](https://github.com/svperlight-web/simulation_files) receives the same release.
 
+Run `node tests/timing.mjs` and `node tests/practice.mjs` for the timing and practice checks.
+
 Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The local package includes the field model. GitHub Pages can load the same model from its pinned FortFRC source commit.
 
 | Xbox-style controller | Keyboard | Action |
 | --- | --- | --- |
-| Left stick | WASD | Field-relative drive |
+| Left stick | WASD | Drive in selected reference frame |
 | Right stick | Q / E | Turn |
-| LT | F | Intake fuel |
-| Y | H | Open hopper |
+| LT | Left Shift | Intake fuel |
+| Y | R | Open hopper |
 | X | X | Stow hopper and intake |
 | LB | C | Cycle 5000 between both, large and small intakes |
 | RT | Space | Spin up and shoot |

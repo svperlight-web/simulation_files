@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=26">
+<link rel="stylesheet" href="./style.css?v=27">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -13,17 +13,20 @@
  <div class="match-timing"><b id="match-clock">2:40</b><span id="match-phase">Get ready</span></div>
  <div class="match-side match-side-blue"><span>Blue</span><b id="match-blue">0</b></div>
  <div class="match-hub"><span id="match-alliance">Blue hub</span><b id="match-hub">Stand by</b><small id="match-shift-time"></small></div>
+ <div id="race-bar" hidden></div>
  <span id="match-progress" aria-hidden="true"></span>
 </section>
 <section id="score-detail" aria-label="Score breakdown" hidden>
   <div><strong>Score breakdown</strong><button id="score-close" type="button" aria-label="Close score breakdown">×</button></div>
-  <dl><dt>Fuel in auto</dt><dd id="score-auto">0</dd><dt>Fuel in teleop</dt><dd id="score-teleop">0</dd><dt>Total fuel scored</dt><dd id="score-total">0</dd></dl>
+  <dl><dt>Fuel in auto</dt><dd id="score-auto">0</dd><dt>Fuel in teleop</dt><dd id="score-teleop">0</dd><dt>Total fuel scored</dt><dd id="score-total">0</dd><dt>Launches (incl. passes)</dt><dd id="stat-launch">0</dd><dt>Peak onboard</dt><dd id="stat-peak">0</dd><dt>First score</dt><dd id="stat-first">—</dd><dt>Closed hub entries</dt><dd id="stat-closed">0</dd></dl>
  </section>
  <div id="match-countdown" aria-live="polite" hidden></div>
 <section id="match-results" aria-labelledby="match-result-title" hidden>
- <small>REBUILT · SOLO MATCH</small><h2 id="match-result-title">Match complete</h2>
+ <small id="result-session">REBUILT · SOLO MATCH</small><h2 id="match-result-title">Match complete</h2>
  <div><b id="match-final-score">0</b><span>POINTS</span></div>
- <p id="match-best"></p><div class="match-actions"><button id="match-replay">Play again</button><button id="match-review">View replay</button><button id="match-menu">Back to menu</button></div>
+ <p id="match-best"></p>
+ <dl id="run-stats"><div><dt>First score</dt><dd id="final-first"></dd></div><div><dt>Launches</dt><dd id="final-launch"></dd></div><div><dt>Peak load</dt><dd id="final-peak"></dd></div></dl>
+ <p id="final-gap"></p><details id="run-review"><summary>Review route</summary><canvas id="run-map" width="720" height="360" aria-label="Robot path across the field"></canvas><output id="run-position"></output><input type="range" min="0" step="0.1" id="run-time" aria-label="Review time"></details><button id="save-pace">Save ghost file</button><div class="match-actions"><button id="match-replay">Play again</button><button id="match-review">View replay</button><button id="match-menu">Back to menu</button></div>
 </section>
 <aside>
  <button id="open-menu">Menu</button><span id="active-robot"></span>
@@ -70,7 +73,7 @@
  <section data-panel="play">
   <div class="practice-layout">
    <div><p id="current-robot"></p>
-   <div class="mode-grid"><button data-play="match"><strong>Solo match</strong><span>2:40 · active hubs · beat your best</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Standard competition field</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
+   <div class="mode-grid"><button data-play="match"><strong>Play &amp; train</strong><span>Solo match · drills · ghost races</span></button><button data-play="field"><strong>REBUILT practice</strong><span>Standard competition field</span></button><button data-play="sandbox"><strong>Open sandbox</strong><span>Endless floor and loose fuel</span></button></div></div>
    <figure class="field-preview" aria-label="Overhead REBUILT layout">
     <div class="field-map"><div class="field-half blue"><i></i><b></b><i></i></div><div class="field-half red"><i></i><b></b><i></i></div></div>
     <figcaption>BLUE ALLIANCE <span>REBUILT FIELD</span> RED ALLIANCE</figcaption>
@@ -86,12 +89,20 @@
     <p id="garage-photo-status" role="status"></p>
    </div>
    <div class="showcase-details">
-    <h3 class="match-setup-title">Match Settings</h3>
+    <h3 class="match-setup-title">Session setup</h3>
     <div class="match-settings">
+     <label>Session <select id="session"><option value="solo">Solo match · 2:40</option><option value="auto">Auto sprint · 0:20</option><option value="cycle">Cycle drill · 1:00</option><option value="outpost">Outpost drill · 1:30</option></select></label>
+     <p id="session-hint"></p>
      <label>Alliance <select id="match-side"><option value="-1">Blue</option><option value="1">Red</option></select></label>
      <label>Camera <select id="match-camera"><option value="0">Chase camera</option><option value="1">Close chase</option><option value="2">Overview</option></select></label>
      <label>Spawn <select id="match-spawn"><option value="near">Near lane</option><option value="center">Center lane</option><option value="far">Far lane</option></select></label>
     </div>
+    <details class="solo-rules" id="pace-settings"><summary>Race a ghost <span id="pace-state">Off</span></summary>
+     <label>Reference <select id="pace-source"><option value="off">Off</option><option value="best">My best on this side</option><option value="file">Fuel Lab file</option></select></label>
+     <input id="pace-file" aria-label="Load a Fuel Lab ghost" type="file" accept=".json" hidden>
+     <p id="pace-message" role="status"></p>
+     <p>Race a recorded path with a live score gap. Ghosts pass through objects. Drills and ghost runs stay off the solo leaderboard.</p>
+    </details>
     <section class="start-spot" aria-labelledby="start-spot-title">
      <div class="start-spot-bar"><h4 id="start-spot-title">Starting spot</h4><button id="spawn-reset" type="button" disabled>Reset spot</button></div>
      <svg id="starting-map" viewBox="0 0 1654 807" tabindex="0" role="group" aria-describedby="start-spot-help">
@@ -145,6 +156,15 @@
    <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
    <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 20 MB</small><p id="offline-status" role="status"></p></div>
   </div>
+  <fieldset id="drive-options"><legend>Drive tuning</legend>
+   <label>Drive relative to <select id="drive-frame"><option value="camera">Follow camera</option><option value="alliance">Alliance wall</option><option value="robot">Robot nose</option></select></label>
+   <label>Move speed <input id="drive-speed" type="range"><output></output></label>
+   <label>Turn speed <input id="drive-turn" type="range"><output></output></label>
+   <label>Release braking <input id="drive-brake" type="range"><output></output></label>
+   <label>Stick exponent <input id="drive-curve" type="range"><output></output></label>
+   <small>A higher exponent gives finer control near the stick center. Lower braking lets you coast farther.</small>
+   <button id="drive-reset">Reset drive tuning</button>
+  </fieldset>
   <div class="sliders"><label>Sound volume <input id="volume" type="range" min="0" max="1" step=".05"></label><label>Stick deadzone <input id="deadzone" type="range" min=".02" max=".35" step=".01"></label></div>
   <div id="bindings"></div><button id="defaults">Restore defaults</button>
  </section>
@@ -164,5 +184,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=81"></script>
+<script type="module" src="./game.js?v=82"></script>
 </html>

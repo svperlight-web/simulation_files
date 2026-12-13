@@ -1,9 +1,13 @@
+import {clearChase} from './chase-view.js?v=1';
+import {tuning,initDriveOptions,shapeStick} from './drive-options.js?v=1';
+import {sessions,createCoach,paceAt,downloadPace} from './practice.js?v=1';
+import {sessionUI,reviewSession} from './session-ui.js?v=1';
 import {optimizeLighting} from './lighting.js?v=1';
 import {fieldCulling} from './field-culling.js?v=1';
 import {fixedClock} from './fixed-clock.js?v=1';
 import {legalStartSpot} from './start-spot.js?v=1';
 import {recordSolo} from './driver-records.js?v=1';
-import {createSoloMatch,matchTime,MATCH_SECONDS} from './match-mode.js?v=4';
+import {createSoloMatch,matchTime} from './match-mode.js?v=5';
 import {profiles,validQuality,qualityRatio,qualityGovernor} from './render-quality.js?v=2';
 import {createFreeCamera} from './free-camera.js?v=1';
 import {FUEL_DIAMETER,hopperBounds,hopperHeights,hopperNetPose,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=26';
@@ -18,9 +22,9 @@ import {createEnvironments,carpetTexture,maps,STANDARD_MAP} from './environments
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=41';
-import {createLiteView,liteRobot} from './lite-view.js?v=6';
+import {createLiteView,liteRobot} from './lite-view.js?v=7';
 import {initOffline} from './offline.js?v=1';
-import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=25';
+import {STEP,RADIUS,DRIVE_SPEED,DRIVE_ACCELERATION,clamp,wrap,wheelForce,shotVelocity} from './physics.js?v=25';
 
 const $=id=>document.getElementById(id);
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -98,6 +102,12 @@ function showLiteView(){
     const url=new URL(location.href);
     url.searchParams.set('view','3d');
     liteLink.href=url.href;
+    if(driveView===3)driveView=2;
+    const cameras=$('match-camera');
+    if(cameras.options.length===4){
+        cameras.remove(3);
+        ['Overview','Close view','Wide view'].forEach((label,i)=>cameras.options[i].text=label);
+    }
     $('camera').textContent=['Overview','Close view','Wide view'][driveView];
     updateCameraHelp();
     resize();
@@ -196,7 +206,8 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
 let hubLane=0;
 let mode='sandbox',currentMap=null,arena=null,fieldArt=null,fieldLoad=null;
 let match=null,matchEnabled=false,runRecord=null,lastMatchProgress=-1;
-let matchSetup={side:-1,camera:0,spawn:"near"};
+let coach=null,paceBest='',outpost=[],nextFeed=0;
+let matchSetup={session:'solo',side:-1,camera:0,spawn:"near"};
 const outsideMatchZone=x=>x*matchSetup.side<HUB_X;
 const board=$('match-hud'),countdown=$('match-countdown'),results=$('match-results'),matchTools=$('match-tools');
 matchTools.onclick=()=>{
@@ -224,13 +235,29 @@ function updateMatchHud(){
     board.hidden=!match;scoreToggle.hidden=!match;
     if(!match){countdown.hidden=results.hidden=true;delete document.body.dataset.matchState;return;}
     const info=match.snapshot(),final=info.key==='final';
-    if(final&&runRecord){runRecord.finish({...info,duration:MATCH_SECONDS},body,stored.length);runRecord=null;}
-    const progress=Math.round((1-clamp(info.clock/MATCH_SECONDS,0,1))*1000);
+    if(final&&runRecord){runRecord.finish(info,body,stored.length);runRecord=null;}
+    if(final&&!paceBest){
+        toggleScoreDetail(false);
+        coach.data.closesFirst=info.closesFirst;
+        paceBest=coach.finish(body,info.score,stored.length);
+        reviewSession(coach);
+    }
+    const pace=paceAt(coach.ghost,match.seconds);
+    const gap=pace?info.score-pace.score:0;
+    const raceText=pace?'Ghost '+pace.score+' · '+(gap>0?'+':'')+gap+' pts':'';
+    const feedText=info.mode==='outpost'?'Outpost · '+outpost.length+' left':'';
+    const bar=$('race-bar');
+    bar.hidden=!raceText&&!feedText;
+    if(!bar.hidden)setLabel(bar,[raceText,feedText].filter(Boolean).join('   /   '));
+    const progress=Math.round((1-clamp(info.clock/info.duration,0,1))*1000);
     if(progress!==lastMatchProgress){lastMatchProgress=progress;board.style.setProperty('--match-elapsed',progress/10+'%');}
     if(document.body.dataset.matchState!==info.key)document.body.dataset.matchState=info.key;
     if(!scoreDetail.hidden){
         setLabel($('score-auto'),info.auto);setLabel($('score-teleop'),info.score-info.auto);
         setLabel($('score-total'),info.score);
+        const stats=coach.stats();
+        setLabel($('stat-launch'),shots);setLabel($('stat-first'),stats.first);
+        setLabel($('stat-peak'),stats.peak);setLabel($('stat-closed'),stats.closed);
     }
     setLabel(scoreNodes[0],info.label);
     setLabel(scoreNodes[1],matchTime(info.clock));
@@ -248,14 +275,29 @@ function updateMatchHud(){
     const showFinal=final&&!menuOpen();
     if(showFinal&&results.hidden){
         setLabel(scoreNodes[4],info.score);
-        setLabel(scoreNodes[5],info.newBest?'New personal best':'Personal best: '+info.best);
+        const stats=coach.stats();
+        setLabel($('result-session'),sessions[info.mode].label+' · '+activeModel.row.id);
+        setLabel($('match-result-title'),pace?gap===0?'Tied with ghost':gap>0?'Ahead of ghost':'Behind ghost':
+            info.mode==='solo'?'Match complete':'Drill complete');
+        setLabel($('final-first'),stats.first);setLabel($('final-launch'),shots);
+        setLabel($('final-peak'),stats.peak);
+        setLabel($('final-gap'),[raceText,stats.closed?stats.closed+' closed hub entries':''].filter(Boolean).join(' · '));
+        $('match-review').hidden=!info.ranked;
+        setLabel(scoreNodes[5],info.ranked?(info.newBest?'New personal best':'Personal best: '+info.best):paceBest);
     }
     results.hidden=!showFinal;
 }
 function resetRound(){
     resetTiming();
-    match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,matchSetup.side):null;
-    runRecord=match?recordSolo({team:activeModel.row.id,arena:currentMap,side:matchSetup.side}):null;
+    const {session,ghost,side}=matchSetup;
+    const ranked=session==='solo'&&!ghost;
+    match=matchEnabled&&activeModel?createSoloMatch(activeModel.row.id,Math.random,side,session,ranked,ghost?.closesFirst):null;
+    coach=match?createCoach(session,activeModel.row.id,side,ghost):null;
+    paceBest='';
+    nextFeed=.6;
+    outpost=match&&session==='outpost'?balls.filter(b=>b.staged&&b.staged.x*side>0)
+        .sort((a,b)=>a.staged.y-b.staged.y):[];
+    runRecord=match&&ranked?recordSolo({team:activeModel.row.id,arena:currentMap,side:matchSetup.side}):null;
     toggleScoreDetail(false);
     matchTools.setAttribute('aria-expanded','false');document.body.removeAttribute('data-match-tools');
     $('reset').textContent=match?'Restart match':mode==='field'?'Reset field':'Reset sandbox';
@@ -266,6 +308,7 @@ function replayRound(){
     paused=false;releaseControls();$('pause').textContent='Pause';
     setup(activeModel.row);resetRound();status.textContent='';accum=0;
 }
+$('save-pace').onclick=()=>downloadPace(coach.data);
 $('match-replay').onclick=replayRound;
 $('match-menu').onclick=()=>$('open-menu').click();
 $('match-review').onclick=()=>{
@@ -291,6 +334,7 @@ function showFortField(currentArena){
     }).catch(error=>console.warn('Using the practice field while the FortFRC field is unavailable',error));
 }
 // Guided fuel is carried in robot coordinates. Loose fuel uses Rapier.
+const FUEL_MASS=.215;
 const FUEL=0x0002ffff;
 const EXIT_FUEL=0x0002fff3;
 const CHASSIS=0x0008ffff;
@@ -324,7 +368,16 @@ fuelMesh.frustumCulled=false;
 fuelMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 scene.add(fuelMesh);
 optimizeLighting(fuelMesh);
+// A non-colliding translucent footprint follows recorded field coordinates.
+const ghostBody=new T.Group();
+const mint=new T.MeshBasicMaterial({color:0x52ffce,transparent:true,opacity:.38,depthWrite:false});
+const shell=new T.Mesh(new T.BoxGeometry(.82,.51,.79),mint);
+shell.position.y=.29;
+const nose=new T.Mesh(new T.BoxGeometry(.12,.55,.79),new T.MeshBasicMaterial({color:0xbaffea,transparent:true,opacity:.8,depthWrite:false}));
+nose.position.set(.38,.29,0);
+ghostBody.add(shell,nose);ghostBody.visible=false;scene.add(ghostBody);
 const inst=new T.Object3D();
+const fuelView=new T.Frustum(),fuelClip=new T.Matrix4(),fuelBounds=new T.Sphere(inst.position,RADIUS+.001);
 const balls=[];
 const grid=new FuelGrid();
 let activeModel=null,body=null,robot=null,run=0,loading=true,paused=false,driveView=0;
@@ -361,8 +414,8 @@ function updateCameraHelp(){
 $('free-camera').onclick=()=>{if(body&&!loading){freeCamera.toggle(body.translation());updateCameraHelp();}};
 $('camera').onclick=()=>{
     if(freeCamera.active){freeCamera.toggle(body.translation());updateCameraHelp();}
-    else driveView=(driveView+1)%3;
-    $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];
+    else driveView=(driveView+1)%(lite?3:4);
+    $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview','Driver station'])[driveView];
 };
 $('pause').onclick=togglePause;
 function togglePause(){
@@ -393,9 +446,10 @@ function releaseControls(){buttons.clear();touches.clear();touchShot=null;freeCa
 addEventListener('blur',releaseControls);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls();});
 $('main-menu').addEventListener('close',releaseControls);
-const cameraOffsets=[vec(-4.1,1.95,0),vec(-2.6,1.32,0),vec(-2.85,3.73,4.75)];
+const cameraOffsets=[vec(-4.1,1.95,0),vec(-2.6,1.32,0),vec(-2.85,3.73,4.75),vec(-8.1,1.7,0)];
 function viewOffset(heading,offset=cameraOffsets[driveView].clone()){
     offset.copy(cameraOffsets[driveView]);
+    if(driveView===3)offset.x=8.1*(match?matchSetup.side:-1);
     if(driveView<2&&body){
         const rot=heading??quat(body);
         const yaw=Math.atan2(2*(rot.x*rot.z-rot.w*rot.y),1-2*(rot.y*rot.y+rot.z*rot.z));
@@ -418,16 +472,36 @@ function control(){
     if(touchShot&&(shots!==touchShot.shot||elapsed>=touchShot.until||down('pass')))touchShot=null;
     const intake=down('intake');
     if(!intake)stowOverride=false;
-    const [right,downward]=stick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone);
-    const offset=lite?vec(0,0,1):viewOffset();
+    const [right,downward]=shapeStick(pad?.axes[0]??0,pad?.axes[1]??0,settings.deadzone,tuning.curve);
+    const offset=tuning.frame==='robot'&&body?vec(-1,0,0).applyQuaternion(quat(body)):
+        tuning.frame==='alliance'?vec(match?matchSetup.side:-1,0,0):lite?vec(0,0,1):viewOffset();
     const forward=vec(-offset.x,0,-offset.z).normalize();
     const screenRight=vec(-forward.z,0,forward.x);
     const move=forward.multiplyScalar(held('forward')-held('back')-downward)
         .addScaledVector(screenRight,held('right')-held('left')+right);
     if(move.lengthSq()>1)move.normalize();
-    const turn=stick(pad?.axes[2]??0,0,settings.deadzone)[0];
-    return {x:move.x,z:move.z,turn:clamp(turn+held('turnRight')-held('turnLeft'),-1,1),
+    const turn=shapeStick(pad?.axes[2]??0,0,settings.deadzone,tuning.curve)[0];
+    move.multiplyScalar(tuning.speed/100);
+    return {x:move.x,z:move.z,turn:clamp(turn+held('turnRight')-held('turnLeft'),-1,1)*tuning.turn/100,
         intake:intake&&!stowOverride,shoot:down('shoot')||Boolean(touchShot),pass:down('pass')};
+}
+function looseFuel(x,y,z){
+    const b=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,y,z)
+            .setCcdEnabled(true).setLinearDamping(.145).setAngularDamping(.31));
+    const collider=world.createCollider(R.ColliderDesc.ball(RADIUS).setCollisionGroups(FUEL).setMass(FUEL_MASS).setFriction(.49).setRestitution(.37),b);
+    return {body:b,collider,state:'floor'};
+}
+function releaseOutpost(){
+    if(!outpost.length||match.seconds<nextFeed)return;
+    const side=matchSetup.side,ball=outpost[0];
+    const x=side*8.08,z=ball.staged.z;
+    const p=body.translation();
+    if(Math.hypot(x-p.x,z-p.z)<.92)return;
+    outpost.shift();
+    delete ball.staged;
+    Object.assign(ball,looseFuel(x,.75,z),{renderedSleeping:false});
+    ball.body.setLinvel({x:-side*1.9,y:0,z:side*.3},true);
+    nextFeed=match.seconds+.6;
 }
 function spawnBalls(){
     for(const b of balls)if(b.body)world.removeRigidBody(b.body);
@@ -442,15 +516,11 @@ function spawnBalls(){
         const seed=staging?.[i];
         const seedY=seed?seed.y+RADIUS-.075:RADIUS+.005;
         if(seed?.staged){
-            // Chute inventory shows in its physical location until an outpost
-            // release is implemented. It is outside the playable boundary.
+            // Staged fuel becomes a rigid body only when it clears the chute.
             balls.push({staged:{...seed,y:seedY},state:'outpost'});
             continue;
         }
-        const b=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,seedY,z)
-            .setCcdEnabled(true).setLinearDamping(.145).setAngularDamping(.31));
-        const collider=world.createCollider(R.ColliderDesc.ball(RADIUS).setCollisionGroups(FUEL).setMass(.215).setFriction(.49).setRestitution(.37),b);
-        balls.push({body:b,collider,state:'floor'});
+        balls.push(looseFuel(x,seedY,z));
     }
 }
 function quat(body){
@@ -466,11 +536,11 @@ function localPoint(worldPoint){
 }
 function setMode(next,map=STANDARD_MAP,options={}){
     if(next==='match'){
-        matchSetup={side:options.side===1?1:-1,camera:[0,1,2].includes(options.camera)?options.camera:0,
+        matchSetup={...sessionOptions(),side:options.side===1?1:-1,
             spawn:['near','center','far'].includes(options.spawn)?options.spawn:'near',spot:options.spot};
         driveView=matchSetup.camera;
         if(freeCamera.active&&body){freeCamera.toggle(body.translation());updateCameraHelp();}
-        $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview'])[driveView];
+        $('camera').textContent=(lite?['Overview','Close view','Wide view']:['Chase camera','Close chase','Overview','Driver station'])[driveView];
     }
     if(arena){
         if(fieldArt){scene.remove(fieldArt);fieldArt=null;}
@@ -608,7 +678,9 @@ function drive(cmd,dt) {
         return {r,wish:[cmd.x*DRIVE_SPEED+requested*r.z,cmd.z*DRIVE_SPEED-requested*r.x]};
     });
     const scale=DRIVE_SPEED/Math.max(DRIVE_SPEED,...modules.map(({wish})=>Math.hypot(...wish)));
-    const p=body.translation();
+    // The local hopper world does not add its payload to the Rapier chassis.
+    // Approximate the extra inertia for motor force without changing gravity.
+    const mass=body.mass(),payloadScale=mass/(mass+stored.length*FUEL_MASS);
     for(const [i,{r,wish}] of modules.entries()){
         wish[0]*=scale;wish[1]*=scale;
         const v=[velocity.x+omega.y*r.z,velocity.z-omega.y*r.x];
@@ -622,7 +694,11 @@ function drive(cmd,dt) {
         const contact=world.castRayAndGetNormal(ray,.137,true,undefined,0x0008ffdd,undefined,body);
         if(!contact||contact.normal.y<.55)continue;
         const normal=vec(contact.normal.x,contact.normal.y,contact.normal.z);
-        const tangent=vec(force.x,0,force.z).projectOnPlane(normal);
+        const tangent=vec(force.x,0,force.z).projectOnPlane(normal).multiplyScalar(payloadScale);
+        // Only the normal component of weight supplies grip on the ramp.
+        const limit=mass*DRIVE_ACCELERATION*normal.y/4;
+        tangent.clampLength(0,limit);
+        if(!cmd.x&&!cmd.z&&!requested)tangent.multiplyScalar(tuning.brake/100);
         body.addForceAtPoint(tangent,{x:wheel.x,y:wheel.y,z:wheel.z},true);
     }
 }
@@ -1559,6 +1635,7 @@ function tick(cmd){
     if(match&&!match.playable)return;
     // In solo practice, shooting from outside your alliance zone acts as a pass.
     if(match&&cmd.shoot&&outsideMatchZone(body.translation().x))cmd={...cmd,shoot:false,pass:true};
+    releaseOutpost();
     drive(cmd,STEP);
     feed(STEP,cmd);
     if(mode==='field'){
@@ -1616,7 +1693,7 @@ function tick(cmd){
             const entry=hubEntry(b.preHub,b.body.translation(),RADIUS);
             b.preHub=null;
             if(entry){
-                match?.enterHub(entry.side);
+                if(match&&!match.enterHub(entry.side)&&entry.side===matchSetup.side)coach.closedHub();
                 b.hub=entry;b.hubLane=hubLane++;b.hubTime=0;b.state='hub';
                 b.collider.setCollisionGroups(0);
                 b.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
@@ -1632,6 +1709,7 @@ function tick(cmd){
         const p=b.body.translation();
         if(b.state==='flying'&&p.y<=RADIUS+.025&&b.body.linvel().y<.4)b.state='floor';
     }
+    coach?.sample(match.seconds+STEP,body,match.points,stored.length);
     if(runRecord&&match?.playable)runRecord.capture(match.seconds,body,match.points,stored.length);
     elapsed+=STEP;
     run++;
@@ -1913,6 +1991,12 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
         if(freeCamera.active){
             if(menuOpen())freeCamera.clear();
             freeCamera.update(dt,camAt,p);
+        }else if(!lite&&driveView===3){
+            // Fixed eye just inside the driver wall. Pan toward the chassis.
+            camera.position.copy(viewOffset(rotation,camOffset));
+            camera.position.z=(match?matchSetup.side:-1)*(match&&matchSetup.spawn==="far"?1.65:-1.65);
+            camAt.lerp(focus,followWeight(1.57));
+            camera.lookAt(camAt);
         }else{
             cameraGoal.copy(focus).add(viewOffset(rotation,camOffset));
             camera.position.lerp(cameraGoal,followWeight(.8));
@@ -1922,6 +2006,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
                 lookGoal.addScaledVector(ahead,driveView===0?1.05:.65);
             }
             camAt.lerp(lookGoal,followWeight(1.57));
+            if(!lite&&arena&&settings.fade)clearChase(camera.position,camAt,p,HUB_X);
             camera.lookAt(camAt);
         }
         const groundCenter=freeCamera.active&&!lite&&mode==='sandbox'?camera.position:p;
@@ -1949,17 +2034,35 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
         fieldArt?.userData.cull?.(camera);
         fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt,settings.fade);
     }
-    let fuelMoved=false;
+    const ghost=coach?.ghost?paceAt(coach.ghost,match.seconds):null;
+    ghostBody.visible=!!ghost;
+    if(ghost){
+        ghostBody.position.set(ghost.x,ghost.y,ghost.z);
+        ghostBody.rotation.y=-ghost.heading;
+    }
+    // Fuel casts no shadows. Compact only the visible instances in original
+    // order, leaving the rigid bodies, intake and scoring inventory intact.
+    if(!lite){
+        camera.updateMatrixWorld();
+        fuelView.setFromProjectionMatrix(fuelClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
+    let visible=0,fuelMoved=false;
     for(let i=0;!lite&&i<balls.length;i++){
         const b=balls[i],sleeping=!b.local&&(b.staged||b.body.isSleeping());
-        if(b.renderedSleeping&&sleeping)continue;
-        b.renderedSleeping=sleeping;
-        fuelMoved=true;
-        if(b.local)inst.position.copy(b.local).applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position);
+        const cached=b.renderedSleeping&&sleeping;
+        if(cached)inst.position.copy(b.renderPosition);
+        else if(b.local)inst.position.copy(b.local).applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position);
         else {
             const pos=b.staged??b.body.translation();
             inst.position.set(pos.x,pos.y,pos.z);
         }
+        b.renderedSleeping=!!sleeping;
+        if(sleeping&&!cached)(b.renderPosition??=vec()).copy(inst.position);
+        if(!fuelView.intersectsSphere(fuelBounds)){b.slot=-1;continue;}
+        const slot=visible++;
+        if(cached&&b.slot===slot)continue;
+        b.slot=slot;
+        fuelMoved=true;
         const rot=b.local?null:b.body?.rotation();
         if(b.hopperBody){
             const roll=b.hopperBody.rotation();
@@ -1967,9 +2070,14 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
         }else if(rot)inst.quaternion.set(rot.x,rot.y,rot.z,rot.w);
         else inst.quaternion.identity();
         inst.updateMatrix();
-        fuelMesh.setMatrixAt(i,inst.matrix);
+        fuelMesh.setMatrixAt(slot,inst.matrix);
     }
-    if(fuelMoved)fuelMesh.instanceMatrix.needsUpdate=true;
+    if(!lite)fuelMesh.count=visible;
+    if(fuelMoved){
+        fuelMesh.instanceMatrix.clearUpdateRanges();
+        fuelMesh.instanceMatrix.addUpdateRange(0,visible*16);
+        fuelMesh.instanceMatrix.needsUpdate=true;
+    }
     if(now>report){
         report=now+110;
         const update=(k,x)=>{if(hud[k].textContent!==String(x))hud[k].textContent=x;};
@@ -1981,7 +2089,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
             updateLighting();updateDetail();updatePixelRatio();syncQualityStatus();
         }
     }
-    if(lite)lite.draw({arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});
+    if(lite)lite.draw({ghost,arena,body,robot,model:activeModel,balls,deploy,secondaryDeploy,view:driveView,freeView:freeCamera.map});
     else {
         renderer.render(scene,camera);
         if(frameMean>40){
@@ -1994,5 +2102,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(){
 });
 const roster=await (await fetch('./fleet.json?v=18')).json();
 const initial=roster.find(row=>row.id==='9072')||roster[0];
+initDriveOptions();
+const sessionOptions=sessionUI(Boolean(lite));
 initMenu({roster,selected:initial.id,choose:selectRobot,play:setMode,canPreview:()=>Boolean(renderer&&!lite)});
 await selectRobot(initial);
