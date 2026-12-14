@@ -1,16 +1,17 @@
 // Keep the version and the static module URLs in step with index.html.
-const cacheName='fuel-lab-offline-82-practice';
+const cacheName='fuel-lab-offline-83-arena';
 const scope=self.registration.scope;
 const home=new URL('./',scope).href;
 const index=new URL('index.html',scope).href;
 const marker=new URL('offline-complete',scope).href;
 const remoteField='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
 const urls=[
+    'motor.js?v=1','arena-play.js?v=1','duel.js?v=1','peer.min.js',
     'fixed-clock.js?v=1','field-culling.js?v=1',
-    'index.html','style.css?v=27','game.js?v=82','three.module.js','rapier.js','render-quality.js?v=2','match-mode.js?v=5','practice.js?v=1','drive-options.js?v=1','session-ui.js?v=1','chase-view.js?v=1','garage-view.js?v=9','robot-showcase.webp?v=1','menu-field.webp?v=2','garage-field.webp?v=1','team-badges.webp?v=1',
+    'index.html','style.css?v=28','game.js?v=83','three.module.js','rapier.js','render-quality.js?v=2','match-mode.js?v=6','practice.js?v=2','drive-options.js?v=1','session-ui.js?v=2','chase-view.js?v=1','garage-view.js?v=9','robot-showcase.webp?v=1','menu-field.webp?v=2','garage-field.webp?v=1','team-badges.webp?v=1',
     'fuel-flow.js?v=26','hopper-floor.js?v=2','hopper-net.js?v=4','hub.js?v=3','hub.js?v=2',
-    'field-fuel.js?v=2','fort-field.js?v=17','fort-field.js?v=18','lighting.js?v=1','shooters.js?v=18','arena.js?v=27',
-    'menu.js?v=56','environments.js?v=17','RoomEnvironment.js','driver-records.js?v=1','records-ui.js?v=1','start-spot.js?v=1','robot.js?v=41','physics.js?v=25','lite-view.js?v=7','free-camera.js?v=1',
+    'field-fuel.js?v=2','fort-field.js?v=17','fort-field.js?v=19','lighting.js?v=1','shooters.js?v=18','arena.js?v=27',
+    'menu.js?v=56','environments.js?v=17','RoomEnvironment.js','driver-records.js?v=1','records-ui.js?v=1','start-spot.js?v=1','robot.js?v=41','physics.js?v=25','lite-view.js?v=8','free-camera.js?v=1',
     'offline.js?v=1','capacity.js?v=2','fleet.json?v=18','GLTFLoader.js','BufferGeometryUtils.js','meshopt_decoder.module.js','meshopt_simplifier.js',
     'hopper-fabric.glb',...['581','1114','1425','1678','1690','1706','4915','5000','6328','6800','7769','9072'].map(id=>id+'.glb?v=3')
 ].map(path=>new URL(path,scope).href);

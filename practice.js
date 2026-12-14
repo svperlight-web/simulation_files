@@ -1,6 +1,8 @@
 import {replayFrame} from './driver-records.js?v=1';
 
 export const sessions={
+    bots:{seconds:90,label:'2v2 practice',hint:'One ally and two opponents share the field. Both hubs stay active. Climb in the last 30 seconds.'},
+    tower:{seconds:30,label:'Tower climb',hint:'Drive back to your tower near the middle of the alliance wall. Stop and hold H or Climb for up to 30 points.'},
     solo:{seconds:160,label:'Solo match',hint:'Full match with hub shifts and a local leaderboard.'},
     auto:{seconds:20,label:'Auto sprint',hint:'Drive the opening 20 seconds. Find a faster first score.'},
     cycle:{seconds:60,label:'Cycle drill',hint:'Collect and score for one minute with an always-active hub.'},

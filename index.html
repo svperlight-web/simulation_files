@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=27">
+<link rel="stylesheet" href="./style.css?v=28">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -18,7 +18,7 @@
 </section>
 <section id="score-detail" aria-label="Score breakdown" hidden>
   <div><strong>Score breakdown</strong><button id="score-close" type="button" aria-label="Close score breakdown">×</button></div>
-  <dl><dt>Fuel in auto</dt><dd id="score-auto">0</dd><dt>Fuel in teleop</dt><dd id="score-teleop">0</dd><dt>Total fuel scored</dt><dd id="score-total">0</dd><dt>Launches (incl. passes)</dt><dd id="stat-launch">0</dd><dt>Peak onboard</dt><dd id="stat-peak">0</dd><dt>First score</dt><dd id="stat-first">—</dd><dt>Closed hub entries</dt><dd id="stat-closed">0</dd></dl>
+  <dl><dt>Fuel in auto</dt><dd id="score-auto">0</dd><dt>Fuel in teleop</dt><dd id="score-teleop">0</dd><dt>Tower points</dt><dd id="tower-score">0</dd><dt>Total points</dt><dd id="score-total">0</dd><dt>Launches (incl. passes)</dt><dd id="stat-launch">0</dd><dt>Peak onboard</dt><dd id="stat-peak">0</dd><dt>First score</dt><dd id="stat-first">—</dd><dt>Closed hub entries</dt><dd id="stat-closed">0</dd></dl>
  </section>
  <div id="match-countdown" aria-live="polite" hidden></div>
 <section id="match-results" aria-labelledby="match-result-title" hidden>
@@ -46,7 +46,7 @@
  <div><b id="mechanism">STOWED</b><small>HOPPER</small></div>
  <div><b id="speed">0.0</b><small>M/S</small></div>
 </footer>
-<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button><button aria-label="Open hopper" data-touch="hopper">Open</button></div></div>
+<button id="climb" hidden>Hold H · Climb</button><div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button><button aria-label="Open hopper" data-touch="hopper">Open</button></div></div>
 <dialog id="main-menu" aria-labelledby="menu-title">
  <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
  <nav aria-label="Menu"><button data-pane="home"><span aria-hidden="true">← </span>Back</button><button data-pane="robots" aria-label="Robot garage">Play</button><button data-pane="play">Games</button><button data-pane="scores">Leaderboard</button><button data-pane="replays">Replays</button><button data-pane="profile">Driver profile</button><button data-pane="settings">Settings</button><button data-pane="credits">Credits</button></nav>
@@ -91,12 +91,18 @@
    <div class="showcase-details">
     <h3 class="match-setup-title">Session setup</h3>
     <div class="match-settings">
-     <label>Session <select id="session"><option value="solo">Solo match · 2:40</option><option value="auto">Auto sprint · 0:20</option><option value="cycle">Cycle drill · 1:00</option><option value="outpost">Outpost drill · 1:30</option></select></label>
+     <label>Session <select id="session"><option value="bots">2v2 practice · 1:30</option><option value="tower">Tower climb · 0:30</option><option selected value="solo">Solo match · 2:40</option><option value="auto">Auto sprint · 0:20</option><option value="cycle">Cycle drill · 1:00</option><option value="outpost">Outpost drill · 1:30</option></select></label>
      <p id="session-hint"></p>
      <label>Alliance <select id="match-side"><option value="-1">Blue</option><option value="1">Red</option></select></label>
      <label>Camera <select id="match-camera"><option value="0">Chase camera</option><option value="1">Close chase</option><option value="2">Overview</option></select></label>
      <label>Spawn <select id="match-spawn"><option value="near">Near lane</option><option value="center">Center lane</option><option value="far">Far lane</option></select></label>
     </div>
+    <details class="solo-rules" id="network"><summary>Online duel · 60 seconds</summary>
+     <p>Race on parallel fields. Quick match pairs two available drivers. Enter the same private code to challenge a friend. Pick your robot first.</p>
+     <p>PeerJS Cloud connects you directly. Your opponent may see your IP address. Scores are unverified. Keep the tab active.</p>
+     <details><summary>Club relay</summary><p>Optional. Enter a trusted WSS relay origin to send position and score through your club server instead of PeerJS.</p><input type="url" id="relay" placeholder="wss://relay.example.org" aria-label="Relay origin"></details>
+     <input id="room" maxlength="24" placeholder="Optional room code" aria-label="Room code"><button id="pair">Find opponent</button>
+     <p id="network-state" role="status"></p></details>
     <details class="solo-rules" id="pace-settings"><summary>Race a ghost <span id="pace-state">Off</span></summary>
      <label>Reference <select id="pace-source"><option value="off">Off</option><option value="best">My best on this side</option><option value="file">Fuel Lab file</option></select></label>
      <input id="pace-file" aria-label="Load a Fuel Lab ghost" type="file" accept=".json" hidden>
@@ -156,6 +162,11 @@
    <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
    <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 20 MB</small><p id="offline-status" role="status"></p></div>
   </div>
+  <fieldset id="motor"><legend>Robot drivetrain</legend>
+  <label>Team <select id="motor-team"></select></label>
+  <label>Motor response <select id="motor-type"><option value="stock">Standard</option><option value="torque">Torque bias</option><option value="speed">Speed bias</option></select></label>
+  <label>Reduction <input type="range" id="ratio" min="5" max="8" value="6" step=".1"><output id="ratio-text"></output></label>
+  <small>Saved per robot. More reduction trades speed for acceleration. Custom configurations are unranked.</small></fieldset>
   <fieldset id="drive-options"><legend>Drive tuning</legend>
    <label>Drive relative to <select id="drive-frame"><option value="camera">Follow camera</option><option value="alliance">Alliance wall</option><option value="robot">Robot nose</option></select></label>
    <label>Move speed <input id="drive-speed" type="range"><output></output></label>
@@ -184,5 +195,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=82"></script>
+<script type="module" src="./game.js?v=83"></script>
 </html>

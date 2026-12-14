@@ -1,4 +1,4 @@
-import {sessions,parsePace,savedPace,paceAt} from './practice.js?v=1';
+import {sessions,parsePace,savedPace,paceAt} from './practice.js?v=2';
 
 export function sessionUI(lite){
     const $=id=>document.getElementById(id);
@@ -7,7 +7,7 @@ export function sessionUI(lite){
     const menu=$('main-menu');
     if(lite){
         ['Overview','Close view','Wide view'].forEach((name,i)=>camera.options[i].text=name);
-    }else camera.add(new Option('Driver station','3'));
+    }else {camera.add(new Option('Driver station','3'));camera.add(new Option('Robot POV','4'));}
     let imported=null,error='',ghost=null;
     function refresh(){
         const team=menu.querySelector('[data-team][aria-pressed=true]')?.dataset.team;

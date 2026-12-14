@@ -1,4 +1,4 @@
-import {sessions} from './practice.js?v=1';
+import {sessions} from './practice.js?v=2';
 // REBUILT solo scoring practice. The Auto segment is driver-controlled in
 // this mode; there is no simulated opposing alliance or climb scoring.
 const phases=[
@@ -14,7 +14,7 @@ export function matchTime(seconds){
 export function createSoloMatch(team,random=Math.random,side=-1,mode='solo',ranked=true,ghostShift=null){
     const {seconds:duration,label}=sessions[mode];
     ranked=ranked&&mode==='solo';
-    let time=-3,score=0,auto=0,closedOnTie=random()<.5,lastMiss=-Infinity;
+    let tower=0,time=-3,score=0,auto=0,closedOnTie=random()<.5,lastMiss=-Infinity;
     const key='fuel-lab-solo-best-'+team;
     let best=0,newBest=false;
     try{best=Number(localStorage.getItem(key))||0;}catch{}
@@ -37,7 +37,11 @@ export function createSoloMatch(team,random=Math.random,side=-1,mode='solo',rank
     return {
         get playable(){return time>=0&&time<duration;},
         get seconds(){return time;},
-        get points(){return score;},
+        get points(){return score+tower;},
+        climb(level){
+            if(this.playable&&['tower','bots'].includes(mode)&&duration-time<=30)
+                tower=Math.max(tower,10*Math.min(3,Math.max(0,Math.floor(level))));
+        },
         advance(dt){
             if(!Number.isFinite(dt)||dt<=0||time>=duration)return;
             time=Math.min(duration,time+dt);
@@ -58,7 +62,7 @@ export function createSoloMatch(team,random=Math.random,side=-1,mode='solo',rank
             return true;
         },
         snapshot(){
-            return {...phase(),duration,mode,ranked,closesFirst:closesFirst(),clock:Math.min(duration,duration-time),score,auto,best,newBest,closedShot:time-lastMiss<1.25};
+            return {...phase(),duration,mode,ranked,closesFirst:closesFirst(),clock:Math.min(duration,duration-time),score:score+tower,tower,auto,best,newBest,closedShot:time-lastMiss<1.25};
         }
     };
 }

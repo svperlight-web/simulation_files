@@ -55,7 +55,7 @@ export function createLiteView(){
     function outline(x,z,w,h,color){
         ctx.fillStyle=color;ctx.fillRect(x-w*.5,z-h*.5,w,h);
     }
-    function draw({ghost,arena,body,robot,model,balls,deploy,secondaryDeploy,view,freeView}){
+    function draw({bots,ghost,arena,body,robot,model,balls,deploy,secondaryDeploy,view,freeView}){
         ctx.setTransform(ratio,0,0,ratio,0,0);
         ctx.fillStyle='#111b28';ctx.fillRect(0,0,width,height);
         if(!body||!robot)return;
@@ -88,6 +88,11 @@ export function createLiteView(){
                 ctx.moveTo(center.x-edge,z);ctx.lineTo(center.x+edge,z);
             }
             ctx.stroke();
+        }
+        for(const bot of bots){
+            outline(bot.x,bot.z,.82,.77,bot.team<0?'#3477fd':'#e13546');
+            outline(bot.x,bot.z,.59,.51,'#233145');
+            outline(bot.x-bot.team*.34,bot.z,.12,.5,'#ffbf50');
         }
         if(ghost){
             ctx.save();ctx.translate(ghost.x,ghost.z);ctx.rotate(ghost.heading);

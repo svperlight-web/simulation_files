@@ -230,7 +230,7 @@ export async function loadFortField(renderer){
 
     // Low-frequency contact shading anchors the field furniture at lower
     // graphics presets too. It's one thin decal, not extra scenery/colliders.
-    const shadeMap=document.createElement('canvas');shadeMap.width=1024;shadeMap.height=512;
+    const shadeMap=document.createElement('canvas');shadeMap.width=2048;shadeMap.height=1024;
     const ink=shadeMap.getContext('2d');
     function shadowPatch(x,z,width,depth,strength){
         ink.save();
@@ -275,6 +275,12 @@ export async function loadFortField(renderer){
         const spill=ink.createLinearGradient(8.27,0,7.38,0);
         spill.addColorStop(0,accent+'55');spill.addColorStop(1,accent+'00');
         ink.fillStyle=spill;ink.fillRect(7.38,-4.035,.89,8.07);
+        ink.fillStyle=accent;
+        ink.save();ink.translate(6.74,-1.65);ink.rotate(-Math.PI/2);
+        ink.globalAlpha=.72;ink.font='900 0.295px sans-serif';ink.textAlign='center';
+        ink.fillText(side<0?'BLUE  /  26':'RED  /  26',0,0);ink.restore();
+        ink.fillStyle='#ffffff48';
+        for(let mark=0;mark<15;mark++)ink.fillRect(4.54+mark*.22,3.71,.018,mark%5?.08:.16);
         ink.fillStyle=accent;
         ink.fillRect(8.10,-3.95,.055,7.9);
         for(const edge of [-1,1])ink.fillRect(3.645,edge*3.94-.027,4.49,.054);

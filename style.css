@@ -519,3 +519,17 @@ body[data-match-state]>footer{box-shadow:none;border-radius:4px;background:#1118
 #run-review canvas{position:static;height:auto;width:100%;margin:8px 0;border-radius:6px}
 #run-review input{width:100%;accent-color:#ffdc83;margin:10px 0 0}
 #run-review output{color:#eaf1fa;font-size:.8rem}
+#network{margin-bottom:10px;padding:11px}
+#network summary{font-size:.95rem;color:#91f2d9}
+#network input{width:52%;background:#152941;color:white;border:1px solid #507997;border-radius:6px;padding:10px}
+#network-state{color:#9eeed8}
+#motor{display:grid;gap:12px;border:1px solid #537393;border-radius:10px;margin:12px 0;min-width:0}
+#motor label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#motor legend{font-weight:800}
+#climb{position:fixed;bottom:23%;left:50%;transform:translateX(-50%);background:#ffd570;color:#101e32;font-weight:800;touch-action:none;z-index:4}
+#climb[hidden]{display:none}
+#match-hud{border:1px solid #ffffff42;box-shadow:0 5px 20px #09142750}
+#match-hud .match-side-blue{background:linear-gradient(110deg,#1446ad,#3679ef)}
+#match-hud .match-side-red{background:linear-gradient(110deg,#e84154,#ac233e)}
+#match-hud .match-timing{background:#091528}
+#match-hud .match-side b,#match-hud #match-clock{font-variant-numeric:tabular-nums}

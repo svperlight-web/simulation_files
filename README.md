@@ -4,6 +4,15 @@
 
 Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
 
+## Arena update · v83
+
+- **2v2 practice** gives you a teammate and two opposing route-following robots. These simplified drivers use the shared fuel supply and shoot at active hubs. Their chassis use kinematic collision bodies. Team scores include partner contributions.
+- **Tower climb** runs for 30 seconds. In this drill or the last 30 seconds of 2v2, drive to your own tower around the center of your alliance wall. Stop within about a meter. Hold H, controller Start or the Climb button for one to three levels. Each level adds 10 points. Release after a full level to latch. This assisted climb uses a height constraint, with no simulated hook mechanism. Try Center spawn and reverse about a meter.
+- **Robot POV** is a chassis-mounted 3D camera. In Settings, select a team under Robot drivetrain and choose a motor response and gear reduction. The profiles trade torque for speed and are estimates. Start a fresh session to apply changes. Custom profiles are excluded from ranked solo records.
+- **Online duel** pairs two players for a 60-second score race on parallel Blue fields. Each player sees the other as a translucent marker. Pick a robot first, expand Online duel, and choose Find opponent. Leave the code blank for quick pairing, or agree on a 4–24 character alphanumeric code. The queue pairs the first two entrants sharing the same code, without skill ratings. Use a fresh code for each pair. Neither authentication nor server-verified scoring is provided. Stay in the match until both results arrive. Independent simulations can finish at different times.
+- Online duels use PeerJS 1.5.5 (see peer-LICENSE.txt) and its public signaling service only when requested. The peer learns your network address. Restricted networks may block WebRTC. An optional club relay uses a WebSocket connection instead. Both players enter the same trusted WSS origin in Club relay. A relay operator can see the room, position and score data. No club relay is hosted by this static site.
+- To run a private relay, install `websockets==16.0` in a Python 3.11+ virtual environment, run `python3 relay.py`, then reverse-proxy the /duel/ path to 127.0.0.1:9012 with WebSocket upgrades and TLS. Restrict access to your club at the proxy. For local testing only, open the game on 127.0.0.1 and use ws://127.0.0.1:9012.
+
 ## Driver practice in v82
 
 Open **Play**, select a team and choose a session in the garage. All sessions start with a three-second countdown. You drive the robot in Auto.
@@ -21,7 +30,7 @@ Open **Play**, select a team and choose a session in the garage. All sessions st
 
 **Settings → Drive tuning** saves your command speed, turn rate, release braking and controller stick exponent. Follow camera uses the chase direction in 3D and screen up in Lite. Alliance wall always drives forward from your wall toward midfield. Robot nose follows the chassis. The 3D driver station has a fixed viewpoint and tracks the robot. The obstacle fade option also lets the chase camera move closer when a wall or hub would block its view.
 
-The motor response accounts for the estimated inertia of onboard fuel and the available traction on slopes. The tuning is a simulation approximation. There are no simulated alliance partners, opposing drivers or scored climbs.
+The motor response accounts for the estimated inertia of onboard fuel and the available traction on slopes. The tuning is a simulation approximation. Solo leaderboard matches remain fuel-only.
 
 Use **Free camera** to look around while the robot still drives normally. Drag to look, use arrow keys to fly (Alt + arrows if you bound the arrows to driving), and use Page Up/Down or scroll for height and distance. On touchscreens, drag to look; use two fingers to pan or pinch. The lightweight view pans and zooms from above. Tap **Free camera** again, or choose a follow camera, to go back.
 
