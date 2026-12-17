@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {loadRobot,disposeRobot} from './robot.js?v=41';
+import {loadRobot,disposeRobot} from './robot.js?v=42';
 import {RoomEnvironment} from './RoomEnvironment.js';
 import {loadFortField} from './fort-field.js?v=17';
 

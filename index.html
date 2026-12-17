@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>REBUILT Fuel Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css?v=28">
+<link rel="stylesheet" href="./style.css?v=29">
 <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 <main id="viewport" aria-label="Fuel Lab practice field"></main>
 <header><div><b id="arena-label">FUEL SANDBOX</b><small>2026 REBUILT</small></div></header>
@@ -162,7 +162,13 @@
    <a id="graphics-option" href="?view=lite">Use lightweight graphics</a>
    <div data-offline hidden><button id="save-offline">Save for offline play</button> <small>About 20 MB</small><p id="offline-status" role="status"></p></div>
   </div>
-  <fieldset id="motor"><legend>Robot drivetrain</legend>
+  <fieldset id="physics-options"><legend>Simulation physics</legend>
+ <label>Physics profile <select id="physics-profile">
+ <option value="gameplay">Gameplay (fast)</option>
+ <option value="detailed">Detailed contacts (experimental)</option>
+ </select></label><small id="physics-detail"></small>
+ </fieldset>
+ <fieldset id="motor"><legend>Robot drivetrain</legend>
   <label>Team <select id="motor-team"></select></label>
   <label>Motor response <select id="motor-type"><option value="stock">Standard</option><option value="torque">Torque bias</option><option value="speed">Speed bias</option></select></label>
   <label>Reduction <input type="range" id="ratio" min="5" max="8" value="6" step=".1"><output id="ratio-text"></output></label>
@@ -195,5 +201,5 @@
  },true);
  window.addEventListener('unhandledrejection',startupHelp);
 </script>
-<script type="module" src="./game.js?v=83"></script>
+<script type="module" src="./game.js?v=84"></script>
 </html>

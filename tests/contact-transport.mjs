@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {rollerContact,guideSpeed,validPhysicsProfile} from '../contact-transport.js';
+const test={entry:{x:.25,y:.075,z:.03},roller:{x:.12,y:.08,z:0},axis:'x',sign:1,span:.4,velocity:{x:0,y:0,z:0},dt:1/120};
+const contact=rollerContact(test);
+assert(contact.touching&&!contact.ready&&contact.impulse.x<0);
+assert(Math.hypot(...Object.values(contact.impulse))<=10*test.dt+1e-12);
+assert(!rollerContact({...test,entry:{...test.entry,x:.6}}).touching);
+assert(rollerContact({...test,entry:{...test.entry,x:.18}}).ready);
+assert(!rollerContact({...test,rollerSpeed:0}).touching);
+const guide={};let speed=guideSpeed(guide,3,1/120);assert(speed>0&&speed<3);
+for(let i=0;i<30;i++)guideSpeed(guide,3,1/120);assert.equal(guide.contactSpeed,3);
+for(let i=0;i<30;i++)guideSpeed(guide,3,1/120,true);assert.equal(guide.contactSpeed,0);
+assert(validPhysicsProfile('gameplay')&&!validPhysicsProfile('prototype'));
+console.log('Contact band, force cap, physical nip and stall recovery passed');

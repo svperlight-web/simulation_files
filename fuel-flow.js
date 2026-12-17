@@ -1,6 +1,7 @@
 import {asuraSideClearance,hasMeasuredHopperFloor,measuredHopperOffset} from './hopper-floor.js?v=2';
 import {createHopperFabric,fabricHeight,stepHopperFabric} from './hopper-net.js?v=4';
 import {RADIUS} from './physics.js?v=25';
+import {createFoamContacts,foamCoreRadius} from './foam-contact.js?v=1';
 
 export const FUEL_DIAMETER=2*RADIUS;
 const pitch=FUEL_DIAMETER+.006;
@@ -260,8 +261,7 @@ export function hopperHeights(bin,x,clearance,z=0,allowFlex=true){
     return [base,bin.rollerBed?ceiling:Math.max(base,ceiling)];
 }
 
-function recoverBedClearance(bin,p,v){
-    const radius=RADIUS+.0005;
+function recoverBedClearance(bin,p,v,radius=RADIUS+.0005){
     const [floor,roof]=hopperHeights(bin,p.x,radius,p.z);
     if(floor<=roof)return false;
     // The rollers and the net can converge at the corners. In these
@@ -329,8 +329,8 @@ export const intakePath=id=>intakes[id];
 // coordinates while its spheres exchange momentum and roll on the panels.
 // The CAD envelope acts as an additional contact constraint after Rapier's
 // rigid-body step. Resolve any pair contact that its wall correction created.
-function settleFuelContacts(bin,balls){
-    const radius=RADIUS+.0005,diameter=FUEL_DIAMETER-.001;
+function settleFuelContacts(bin,balls,coreRadius=RADIUS){
+    const radius=coreRadius+.0005,diameter=2*coreRadius-.001;
     const {min,max}=bin,dirty=new Set();
     const aNext={x:0,y:0,z:0},bNext={x:0,y:0,z:0};
     function project(out,p,dx,dy,dz){
@@ -365,13 +365,17 @@ function settleFuelContacts(bin,balls){
     }
     for(const i of dirty)balls[i].hopperBody.setTranslation(balls[i].local,true);
 }
-export function createHopperWorld(R,bin,dt){
+export function createHopperWorld(R,bin,dt,{foam=false,solverIterations=10}={}){
     const world=new R.World({x:0,y:-9.81,z:0});
     world.timestep=dt;
-    world.numSolverIterations=10;
+    world.numSolverIterations=solverIterations;
     world.integrationParameters.normalizedAllowedLinearError=.0002;
     const {min,max}=bin;
-    const skin=.003,thickness=.06;
+    const coreRadius=foam?foamCoreRadius(RADIUS):RADIUS;
+    const compression=foam?createFoamContacts(RADIUS,dt):null;
+    const clearance=coreRadius+.0005;
+    const verticalBounds=(x,radius,z)=>hopperHeights(bin,x,radius,z);
+    const skin=foam?.0005:.003,thickness=.06;
     const [x0,y0,z0]=min,[x1,y1,z1]=max;
     const center={x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};
     const half={x:(x1-x0)/2,y:(y1-y0)/2,z:(z1-z0)/2};
@@ -448,7 +452,7 @@ export function createHopperWorld(R,bin,dt){
         }
     }
     placePanels();
-    const guides=new Map(),contacts=[];
+    const guides=new Map(),contacts=[],softGuides=[];
     const ballCollider=(radius,group,friction)=>R.ColliderDesc.ball(radius)
         .setCollisionGroups(group).setFriction(friction).setRestitution(.29);
     return {
@@ -457,12 +461,14 @@ export function createHopperWorld(R,bin,dt){
             const rigid=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,y,z)
                 .setLinvel(velocity.x,velocity.y,velocity.z).setAngvel(angular)
                 .setCanSleep(false).setCcdEnabled(true).setLinearDamping(.44).setAngularDamping(.38));
-            world.createCollider(ballCollider(RADIUS,0x0001ffff,.24).setContactSkin(.0013).setMass(.215),rigid);
+            world.createCollider(ballCollider(coreRadius,0x0001ffff,.24).setContactSkin(foam?.0005:.0013).setMass(.215),rigid);
+            if(foam){ball.foamCompression=0;ball.foamReaction=null;}
             ball.hopperBody=rigid;
         },
         remove(ball,empty){
             world.removeRigidBody(ball.hopperBody);
             ball.hopperBody=null;
+            if(foam){ball.foamCompression=0;ball.foamReaction=null;}
             if(empty){
                 for(const rigid of guides.values())world.removeRigidBody(rigid);
                 guides.clear();
@@ -496,7 +502,10 @@ export function createHopperWorld(R,bin,dt){
                 stepHopperFabric(bin.fabric,bin.netPose,contacts,dt);
                 bin.flex=bin.fabric.peak;
             }
-            if(!balls.length)return;
+            if(!balls.length){
+                if(foam){for(const {ball} of softGuides)ball.foamReaction=null;softGuides.length=0;}
+                return;
+            }
             world.gravity=gravity;
             const extension=max[0]-x1;
             if(Math.abs(max[0]-previousEdge)>.0005){
@@ -516,6 +525,10 @@ export function createHopperWorld(R,bin,dt){
                 if(front)front.extension=extension;
             }
             const active=new Set();
+            if(foam){
+                for(const {ball} of softGuides)ball.foamReaction=null;
+                softGuides.length=0;
+            }
             for(const {ball} of [...intakes,...feeders]){
                 const p=ball.local;
                 if(p.x<min[0]-.12||p.x>max[0]+.12||p.y<min[1]-.12||p.y>max[1]+.12||
@@ -527,6 +540,10 @@ export function createHopperWorld(R,bin,dt){
                     world.createCollider(ballCollider(RADIUS-.002,0x00020001,.16),rigid);
                     guides.set(ball,rigid);
                 }else rigid.setNextKinematicTranslation(p);
+                if(foam){
+                    const old=rigid.translation();
+                    softGuides.push({ball,p,v:{x:(p.x-old.x)/dt,y:(p.y-old.y)/dt,z:(p.z-old.z)/dt}});
+                }
             }
             for(const [ball,rigid] of guides){
                 if(active.has(ball))continue;
@@ -585,6 +602,7 @@ export function createHopperWorld(R,bin,dt){
                     z:dt*.215*(turn*2*v.x+tw*local.z+turnAcceleration*local.x+(floorDrive?.z??0))
                 },true);
             }
+            compression?.(balls,min,max,verticalBounds,softGuides);
             world.step();
             for(const ball of balls){
                 const p=ball.hopperBody.translation(),v=ball.hopperBody.linvel();
@@ -592,10 +610,10 @@ export function createHopperWorld(R,bin,dt){
                 // Set the horizontal coordinates before evaluating the shaped
                 // roof and floor at that point.
                 for(const i of [0,2,1]){
-                    if(i===1&&bin.rollerBed&&recoverBedClearance(bin,p,v))outside=true;
+                    if(i===1&&bin.rollerBed&&recoverBedClearance(bin,p,v,clearance))outside=true;
                     const axis=axes[i];
-                    const [low,high]=axis==='y'?hopperHeights(bin,p.x,RADIUS+.0005,p.z):
-                        [min[i]+RADIUS+.0005,max[i]-RADIUS-.0005];
+                    const [low,high]=axis==='y'?hopperHeights(bin,p.x,clearance,p.z):
+                        [min[i]+clearance,max[i]-clearance];
                     if(p[axis]>=low&&p[axis]<=high)continue;
                     p[axis]=Math.min(high,Math.max(low,p[axis]));
                     if(p[axis]===low&&v[axis]<0)v[axis]=0;
@@ -608,7 +626,7 @@ export function createHopperWorld(R,bin,dt){
                 }
                 ball.local.set(p.x,p.y,p.z);
             }
-            if(balls.length>1)settleFuelContacts(bin,balls);
+            if(balls.length>1)settleFuelContacts(bin,balls,coreRadius);
         }
     };
 }

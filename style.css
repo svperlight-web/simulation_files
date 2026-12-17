@@ -523,9 +523,11 @@ body[data-match-state]>footer{box-shadow:none;border-radius:4px;background:#1118
 #network summary{font-size:.95rem;color:#91f2d9}
 #network input{width:52%;background:#152941;color:white;border:1px solid #507997;border-radius:6px;padding:10px}
 #network-state{color:#9eeed8}
-#motor{display:grid;gap:12px;border:1px solid #537393;border-radius:10px;margin:12px 0;min-width:0}
-#motor label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-#motor legend{font-weight:800}
+#physics-options,#motor{display:grid;gap:12px;border:1px solid #537393;border-radius:10px;margin:12px 0;min-width:0}
+#physics-options label,#motor label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#physics-options legend,#motor legend{font-weight:800}
+#physics-options small{color:#bdd1e6}
+#physics-options select{max-width:100%;min-width:0}
 #climb{position:fixed;bottom:23%;left:50%;transform:translateX(-50%);background:#ffd570;color:#101e32;font-weight:800;touch-action:none;z-index:4}
 #climb[hidden]{display:none}
 #match-hud{border:1px solid #ffffff42;box-shadow:0 5px 20px #09142750}

@@ -4,6 +4,41 @@
 
 Open the public link on a phone, tablet, or computer. Touch controls appear on touchscreens. **Menu → Settings → Use lightweight graphics** opens the same practice modes with a top-down view. The game also switches to that view if WebGL cannot start or if the graphics context is lost.
 
+## Physics update · v84
+
+In **Menu → Settings → Simulation physics**, select a profile. It takes
+effect on the next robot selection, reset or match. The same choice applies
+to both graphics modes and is saved on the device.
+
+- **Gameplay (fast)**: existing Rapier contacts and geometry-guided transport,
+  plus a representative current-limited DC drivetrain and mechanism model.
+  Gearing, tire traction, roller inertia, resistance and flywheel energy loss
+  now affect drive and mechanism behavior.
+- **Detailed contacts (experimental)**: adds compliant hopper contacts, force-limited
+  floor-to-intake contact, short direct roller handoff rather than whole-hopper
+  pocket search, load-sensitive guide acceleration/stalls and flywheel speed
+  effects on launch. Ball dimensions are unchanged when unloaded; loaded
+  foam can yield up to 4.5 mm radially in the local hopper world. Detailed solo
+  runs are unranked. It uses additional solver iterations, so lower-powered
+  devices may prefer Gameplay.
+
+This is a browser-native adaptation of ideas from
+[CadCove-FRC](https://github.com/gfleming1992/CadCove-FRC), not a port of
+its native Rust or WPILib runtime. Fuel Lab retains its Three.js display,
+Rapier WebAssembly backend and approximated CAD-derived guides. Rollers and
+chutes do not yet have complete individually meshed contact physics; the foam
+model is lumped contact compliance, not a full deformable mesh. No motor or
+foam parameters have been calibrated against a particular real robot.
+The existing nominal 136 mm ball size is unchanged in both modes.
+
+Run `node tests/contact-transport.mjs`, `node tests/mechanism-physics.mjs`,
+and `node tests/foam-test.mjs --benchmark` for contact, motor, and foam checks.
+Both profiles passed an intake-to-launch check for all 12 robots in Chromium.
+A separate 48-piece staged input stress test exercised Downpour, Asura and
+Simbot Tim; both profiles retained their loaded fuel within the respective
+rigid/compliant envelope and emptied the hopper. These are simulated
+observations, not measured team capacities or hardware certification.
+
 ## Arena update · v83
 
 - **2v2 practice** gives you a teammate and two opposing route-following robots. These simplified drivers use the shared fuel supply and shoot at active hubs. Their chassis use kinematic collision bodies. Team scores include partner contributions.
@@ -94,4 +129,4 @@ The browser drove each robot through the same staged fuel piles, turned with the
 
 ### 6800 Downpour
 
-Downpour pairs a folding intake with a sliding hopper with a net, and adjustable shooter hood. The browser model is adapted from [Valor 6800’s published Downpour CAD](https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715). A quick touchscreen Shoot tap queues a shot when loaded. Mechanism timing and shot tuning are simulator estimates; this version scores in one direction and omits the climber.
+Downpour pairs a folding intake with a sliding hopper with a net, and adjustable shooter hood. The browser model is adapted from [Valor 6800’s published Downpour CAD](https://www.chiefdelphi.com/t/frc-6800-valor-2026-robot-cad-release/520715). A quick touchscreen Shoot tap queues a shot when loaded. The hood rises as the flywheel spins up and returns to rest afterward. A held shot uses uneven feed spacing and slightly varied arcs. Mechanism timing and shot tuning are simulator estimates; this version scores in one direction and omits the climber.

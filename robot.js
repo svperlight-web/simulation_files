@@ -3,7 +3,7 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 import {fabricHeight} from './hopper-net.js?v=4';
-import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=26';
+import {hopperNetRails,hopperNetPose,hopperNetSag} from './fuel-flow.js?v=27';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
